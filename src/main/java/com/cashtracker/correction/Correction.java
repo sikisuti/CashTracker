@@ -104,9 +104,20 @@ public class Correction {
      * and no other. An empty collection releases them all, leaving the correction itself in place.
      * The existing set is emptied rather than swapped for a new one, so Hibernate sees the change
      * as edits to the collection it is managing.
+     *
+     * <p>Claiming any transaction also rewrites the amount to their sum: a correction that
+     * re-categorises transactions is worth exactly what it re-categorises, so the two cannot be
+     * left to disagree. The figure typed in by hand is overwritten and does not come back --
+     * releasing the pairings again leaves the sum standing, there being no earlier amount kept
+     * anywhere to restore. Summed over the stored set rather than the argument, so a list naming
+     * one transaction twice still counts it once.
      */
     public void setPairedTransactions(Collection<Transaction> transactions) {
         pairedTransactions.clear();
         pairedTransactions.addAll(transactions);
+
+        if (!pairedTransactions.isEmpty()) {
+            amount = pairedTransactions.stream().mapToLong(Transaction::getAmount).sum();
+        }
     }
 }

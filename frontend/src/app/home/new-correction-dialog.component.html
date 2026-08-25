@@ -1,0 +1,88 @@
+<!-- Esc closes it the browser's own way; the event only tells the host to drop the component. -->
+<dialog #dialog class="correction-dialog" (cancel)="cancel()">
+  <form class="correction-form" (submit)="submit($event)">
+    <header class="dialog-header">
+      <h2>Új korrekció</h2>
+      <span class="day">{{ day().date | date: formats.date }}</span>
+      <button type="button" class="close" aria-label="Bezárás" (click)="cancel()">×</button>
+    </header>
+
+    <div class="dialog-body">
+      @if (categoriesFailed()) {
+        <p class="status error categories-error">
+          A kategóriák betöltése nem sikerült.
+          <button type="button" class="retry" (click)="loadCategories()">Újrapróbálkozás</button>
+        </p>
+      }
+
+      <label class="field">
+        <span class="field-label">Kategória</span>
+        <select
+          class="category"
+          required
+          [disabled]="saving() || loadingCategories()"
+          (change)="category.set(value($event))"
+        >
+          <option value="" [selected]="!category()" disabled>
+            {{ loadingCategories() ? 'Kategóriák betöltése…' : 'Válassz kategóriát' }}
+          </option>
+          @for (name of categories(); track name) {
+            <option [value]="name" [selected]="name === category()">{{ name }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Megjegyzés</span>
+        <input
+          class="comment"
+          type="text"
+          required
+          autocomplete="off"
+          [value]="comment()"
+          [disabled]="saving()"
+          (input)="comment.set(value($event))"
+        />
+      </label>
+
+      <!-- Whole forints, and negative for money going out -- the sign is the direction, so the
+           field takes it rather than a separate switch. -->
+      <label class="field">
+        <span class="field-label">Összeg (Ft)</span>
+        <input
+          class="amount"
+          type="number"
+          step="1"
+          inputmode="numeric"
+          required
+          [value]="amount()"
+          [disabled]="saving()"
+          (input)="amount.set(value($event))"
+        />
+      </label>
+
+      <label class="field checkbox">
+        <input
+          class="only-move"
+          type="checkbox"
+          [checked]="onlyMove()"
+          [disabled]="saving()"
+          (change)="onlyMove.set(checked($event))"
+        />
+        <span class="field-label">Csak átsorolás</span>
+        <span class="hint">A korrekció nem új pénz, csak más kategóriába sorolja a meglévőt.</span>
+      </label>
+    </div>
+
+    <footer class="dialog-footer">
+      @if (saveFailed()) {
+        <p class="status error save-error">A korrekció mentése nem sikerült.</p>
+      }
+
+      <button type="button" class="cancel" [disabled]="saving()" (click)="cancel()">Mégse</button>
+      <button type="submit" class="save" [disabled]="!complete() || saving()">
+        {{ saving() ? 'Mentés…' : 'Hozzáadás' }}
+      </button>
+    </footer>
+  </form>
+</dialog>

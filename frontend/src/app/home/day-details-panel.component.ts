@@ -11,10 +11,14 @@ import {
 } from '@angular/core';
 import { Observable, Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
-import { groupByCategory } from './category-group.util';
+import { sortByCategory } from './category-sort.util';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayEntry } from './month.model';
+import { NewCorrectionDialogComponent } from './new-correction-dialog.component';
+
+/** The edits a single correction row offers, named so a failed one can be reported as itself. */
+type RowEdit = 'pair' | 'unpair' | 'delete';
 
 /**
  * A day's stored rows, shown beside the month list rather than over it. The same instance serves
@@ -24,7 +28,7 @@ import { DayEntry } from './month.model';
  */
 @Component({
   selector: 'app-day-details-panel',
-  imports: [CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, NewCorrectionDialogComponent],
   providers: [CurrencyPipe],
   templateUrl: './day-details-panel.component.html',
   styleUrl: './day-details-panel.component.css',
@@ -43,12 +47,12 @@ export class DayDetailsPanelComponent {
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
 
-  /** Both lists are shown grouped by category, with every row still on show under its heading. */
-  protected readonly transactionGroups = computed(() =>
-    groupByCategory(this.details()?.transactions ?? [], (transaction) => transaction.category),
+  /** Both lists run in category order, each row naming its own in the first column. */
+  protected readonly sortedTransactions = computed(() =>
+    sortByCategory(this.details()?.transactions ?? [], (transaction) => transaction.category),
   );
-  protected readonly correctionGroups = computed(() =>
-    groupByCategory(this.details()?.corrections ?? [], (correction) => correction.category),
+  protected readonly sortedCorrections = computed(() =>
+    sortByCategory(this.details()?.corrections ?? [], (correction) => correction.category),
   );
 
   /**
@@ -74,10 +78,10 @@ export class DayDetailsPanelComponent {
     return this.details()?.transactions ?? [];
   }
 
-  /** The correction whose pairing is in flight, so its controls can be held disabled. */
-  protected readonly pairing = signal<number | null>(null);
-  /** Which way the last pairing change failed, so the message can say which. */
-  protected readonly pairError = signal<'pair' | 'unpair' | null>(null);
+  /** The correction whose own edit is in flight, so its controls can be held disabled. */
+  protected readonly editing = signal<number | null>(null);
+  /** Which edit to a correction failed last, so the message can say which. */
+  protected readonly rowError = signal<RowEdit | null>(null);
 
   /** The day's transactions by id, for naming the one a paired correction points at. */
   private readonly transactionsById = computed(
@@ -98,7 +102,7 @@ export class DayDetailsPanelComponent {
   private readonly retries = signal(0);
 
   private pending: Subscription | null = null;
-  private pairRequest: Subscription | null = null;
+  private rowRequest: Subscription | null = null;
 
   constructor() {
     effect(() => {
@@ -108,12 +112,36 @@ export class DayDetailsPanelComponent {
 
     inject(DestroyRef).onDestroy(() => {
       this.pending?.unsubscribe();
-      this.pairRequest?.unsubscribe();
+      this.rowRequest?.unsubscribe();
     });
   }
 
   protected retry(): void {
     this.retries.update((count) => count + 1);
+  }
+
+  /** Whether the form for a new correction is open over the panel. */
+  protected readonly adding = signal(false);
+
+  protected add(): void {
+    this.adding.set(true);
+  }
+
+  protected cancelAdd(): void {
+    this.adding.set(false);
+  }
+
+  /**
+   * Lists a correction just written, without reloading the day: the rest of it is unchanged, and
+   * the stored row is what came back. It goes last, which is where the day would list it -- the
+   * corrections arrive oldest first and this one is the newest -- and the sort then takes it to
+   * its place among the rows of its category.
+   */
+  protected correctionAdded(stored: DayCorrection): void {
+    this.adding.set(false);
+    this.details.update((details) =>
+      details ? { ...details, corrections: [...details.corrections, stored] } : details,
+    );
   }
 
   protected close(): void {
@@ -188,63 +216,98 @@ export class DayDetailsPanelComponent {
       return;
     }
 
-    this.change(
+    this.edit(
       this.dailyBalanceService.setPairedTransactions(this.key(), correction.id, transactionIds),
       correction.id,
       'pair',
+      (stored) => this.replace(stored),
     );
   }
 
   /** Releases every transaction a correction claims, leaving the correction itself in the day. */
   protected unpair(correction: DayCorrection): void {
-    this.change(
+    this.edit(
       this.dailyBalanceService.clearPairedTransactions(this.key(), correction.id),
       correction.id,
       'unpair',
+      (stored) => this.replace(stored),
     );
   }
 
   /**
-   * Runs one pairing change. The answer replaces that one correction in place rather than
-   * triggering a reload: the rest of the day is unchanged, and the stored row is what comes back.
+   * Removes a correction from the day, with every transaction it claims. Those transactions stay:
+   * only the correction goes, so the ones it had spoken for are plain rows again.
    */
-  private change(
-    request: Observable<DayCorrection>,
-    correctionId: number,
-    kind: 'pair' | 'unpair',
-  ): void {
-    this.pairing.set(correctionId);
-    this.pairError.set(null);
+  protected remove(correction: DayCorrection): void {
+    this.edit(
+      this.dailyBalanceService.deleteCorrection(this.key(), correction.id),
+      correction.id,
+      'delete',
+      () => this.drop(correction.id),
+    );
+  }
 
-    this.pairRequest = request.subscribe({
-      next: (stored) => {
-        this.pairing.set(null);
-        this.details.update((details) =>
-          details
-            ? {
-                ...details,
-                corrections: details.corrections.map((row) => (row.id === stored.id ? stored : row)),
-              }
-            : details,
-        );
+  /**
+   * Runs one edit to a single correction. The day is not reloaded either way: the rest of it is
+   * unchanged, and what became of that one row is already known -- either from the stored row that
+   * came back, or, for a delete, from the row no longer being there.
+   */
+  private edit<T>(
+    request: Observable<T>,
+    correctionId: number,
+    kind: RowEdit,
+    apply: (answer: T) => void,
+  ): void {
+    this.editing.set(correctionId);
+    this.rowError.set(null);
+
+    this.rowRequest = request.subscribe({
+      next: (answer) => {
+        this.editing.set(null);
+        apply(answer);
       },
-      // Nothing was stored, so the listbox keeps its selection and the change can be tried again.
+      // Nothing was written, so the row is left as it was and the edit can be tried again.
       error: () => {
-        this.pairing.set(null);
-        this.pairError.set(kind);
+        this.editing.set(null);
+        this.rowError.set(kind);
       },
     });
+  }
+
+  /** Puts the stored correction back in the list, in the place the one it replaces held. */
+  private replace(stored: DayCorrection): void {
+    this.details.update((details) =>
+      details
+        ? {
+            ...details,
+            corrections: details.corrections.map((row) => (row.id === stored.id ? stored : row)),
+          }
+        : details,
+    );
+  }
+
+  private drop(correctionId: number): void {
+    this.details.update((details) =>
+      details
+        ? {
+            ...details,
+            corrections: details.corrections.filter((row) => row.id !== correctionId),
+          }
+        : details,
+    );
   }
 
   private load(key: string, hasBalance: boolean): void {
     // A quick run of clicks down the list would otherwise let an earlier day's answer land last.
     this.pending?.unsubscribe();
-    // Likewise a pairing still in flight, whose answer would land in the newly opened day.
-    this.pairRequest?.unsubscribe();
-    this.pairing.set(null);
-    this.pairError.set(null);
+    // Likewise a row edit still in flight, whose answer would land in the newly opened day.
+    this.rowRequest?.unsubscribe();
+    this.editing.set(null);
+    this.rowError.set(null);
     this.details.set(null);
     this.loadFailed.set(false);
+    // The form is for the day that was open, so it goes with it rather than following the panel.
+    this.adding.set(false);
 
     if (!hasBalance) {
       this.loading.set(false);

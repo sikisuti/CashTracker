@@ -36,6 +36,18 @@ export interface DayCorrection {
   pairedTransactionIds: number[];
 }
 
+/**
+ * The fields of a correction being added. The category is named rather than numbered, as it is on
+ * the way back; the id and the pairings are the server's to decide -- a new correction claims no
+ * transaction until the panel pairs it.
+ */
+export interface NewCorrection {
+  category: string;
+  comment: string;
+  amount: number;
+  onlyMove: boolean;
+}
+
 /** Everything stored about one day, as returned by `GET /api/daily-balances/{date}`. */
 export interface DayDetails {
   balance: DailyBalance;

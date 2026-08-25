@@ -1,0 +1,202 @@
+/* The dialog element is the box itself, so it carries the panel's own border and radius rather
+   than wrapping something that does. */
+.correction-dialog {
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.correction-dialog::backdrop {
+  background: rgb(27 31 36 / 0.35);
+}
+
+.dialog-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+/* Which day is being added to -- the panel behind is dimmed, so the dialog has to say it. */
+.dialog-header .day {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.close {
+  margin-left: auto;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+/* Label above field: the amount and the comment are of quite different widths, and a label column
+   beside them would set both to the widest. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.field-label {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 0.3125rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field input:disabled,
+.field select:disabled {
+  color: var(--text-muted);
+  cursor: progress;
+}
+
+.field .amount {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The flag reads as one line with its box, with the explanation under both. */
+.field.checkbox {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+}
+
+.field.checkbox input {
+  width: auto;
+  margin: 0;
+  cursor: pointer;
+}
+
+.field.checkbox .field-label {
+  color: var(--text);
+}
+
+.field.checkbox .hint {
+  grid-column: 2;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 0 0 0.75rem 0.75rem;
+}
+
+.status {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.status.error {
+  color: var(--danger);
+}
+
+/* Takes the row to itself, so the buttons stay where they were rather than shifting on failure. */
+.save-error {
+  flex: 1 0 100%;
+  font-size: 0.8125rem;
+}
+
+.categories-error {
+  font-size: 0.8125rem;
+}
+
+.retry {
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cancel,
+.save {
+  padding: 0.3125rem 0.875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The one thing the dialog is for, so it is the only filled button in it. */
+.save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface-raised);
+}
+
+.cancel:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.save:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.cancel:focus-visible,
+.save:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cancel:disabled,
+.save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

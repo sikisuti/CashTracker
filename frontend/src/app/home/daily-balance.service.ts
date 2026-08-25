@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { DailyBalance, DayCorrection, DayDetails } from './daily-balance.model';
+import { DailyBalance, DayCorrection, DayDetails, NewCorrection } from './daily-balance.model';
 
 @Injectable({ providedIn: 'root' })
 export class DailyBalanceService {
@@ -25,6 +25,11 @@ export class DailyBalanceService {
     return this.http.patch<DailyBalance>(`${this.baseUrl}/${date}`, { reviewed });
   }
 
+  /** Adds a correction to a day, returning it as it was stored -- pairing nothing yet. */
+  addCorrection(date: string, correction: NewCorrection): Observable<DayCorrection> {
+    return this.http.post<DayCorrection>(`${this.baseUrl}/${date}/corrections`, correction);
+  }
+
   /**
    * Sets which of the same day's transactions a correction re-categorises, replacing whatever it
    * held before, and returning the correction as it was stored.
@@ -35,6 +40,11 @@ export class DailyBalanceService {
     transactionIds: number[],
   ): Observable<DayCorrection> {
     return this.http.put<DayCorrection>(this.pairings(date, correctionId), { transactionIds });
+  }
+
+  /** Removes a correction from a day, pairings and all. Nothing comes back but the 204. */
+  deleteCorrection(date: string, correctionId: number): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/${date}/corrections/${correctionId}`);
   }
 
   /** Releases every transaction a correction claims, returning the correction as it was stored. */

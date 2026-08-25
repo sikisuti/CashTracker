@@ -111,6 +111,40 @@
   gap: 0.25rem;
 }
 
+/* Pushed to the far end of the balance row: it belongs to the day as a whole, not to the flags it
+   follows, and the gap between them is what says so. */
+.add-correction {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.add-correction .plus {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.add-correction:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.add-correction:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .flag {
   padding: 0 0.375rem;
   border-radius: 999px;
@@ -136,8 +170,32 @@
   color: var(--success);
 }
 
+/* The two lists read as two blocks rather than one long run of rows. They are told apart by ground
+   tone alone -- no rules, no colour: the corrections sit a shade back on the page's own grey while
+   the transactions keep the panel's white. It is a quiet difference, but it holds all the way down
+   both lists, which is what makes it readable while scrolling. */
+.rows {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.625rem 0.625rem;
+  /* Only ever scrolls on a panel too narrow for the table's floor; the panel itself never does. */
+  overflow-x: auto;
+}
+
+.rows + .rows {
+  margin-top: 0.75rem;
+}
+
+.corrections-rows {
+  background: var(--surface);
+}
+
+.transactions-rows {
+  background: var(--surface-raised);
+}
+
 .rows h3 {
-  margin: 0.75rem 0 0.375rem;
+  margin: 0 0 0.375rem;
   font-size: 0.8125rem;
   font-weight: 600;
   text-transform: uppercase;
@@ -153,6 +211,10 @@
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+  /* A floor for the fixed layout to divide up. The amount and the delete button are set in rem
+     and do not shrink, so on a panel narrower than this the shares left over for the text columns
+     round to nothing -- better that the table keeps its width and its section scrolls to it. */
+  min-width: 24rem;
 }
 
 .detail-table th {
@@ -164,7 +226,7 @@
   text-align: left;
 }
 
-/* No rule between the rows: the category headings already break the list into blocks, so lines
+/* No rule between the rows: the category column already reads as blocks of like rows, so lines
    between every row on top of that is more grid than the handful of rows needs. */
 .detail-table td {
   padding: 0.375rem 0.25rem;
@@ -185,30 +247,10 @@
   background-color: var(--warning-soft);
 }
 
-/* The category heading each group of rows sits under. Set in the body's own colour rather than
-   the muted grey of the column headers above: it names the money below it, so it reads as part of
-   the list rather than as a second header row. */
-.detail-table .group-heading th {
-  padding: 0.625rem 0.25rem 0.25rem;
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-align: left;
-}
-
-/* The first group follows the column headers directly -- no gap needed above it. */
-.detail-table .category-group:first-of-type .group-heading th {
-  padding-top: 0.375rem;
-}
-
-.detail-table .group-heading .uncategorised {
-  font-weight: 500;
-}
-
 /* One row, one line. Bank comments are long, unbroken strings, so the text columns cut theirs off
    with an ellipsis rather than wrapping -- each cell carries the whole string in a `title` for
    hovering, so nothing is actually lost. */
+.detail-table .category,
 .detail-table .what,
 .detail-table .note {
   overflow: hidden;
@@ -221,10 +263,29 @@
   color: var(--text-muted);
 }
 
+/* The category leads every row, and the rows are in its order, so it reads as a column of blocks
+   rather than a repeated word. Set in the body's own colour: it is what the row is filed under,
+   not a note about it. */
+.detail-table td.category {
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Shares rather than rem, so the columns give way together as the panel narrows. The corrections
+   carry one column more, so their category takes the smaller share of the two. */
+.transactions .category {
+  width: 22%;
+}
+
+.corrections .category {
+  width: 20%;
+}
+
 /* The name is the row's subject and the comment its footnote, so the name gets the narrower share
    and the comment the rest. */
 .transactions .what {
-  width: 34%;
+  width: 26%;
 }
 
 /* Holds the badges and either the listbox or the transactions chosen from it. Sized as a share
@@ -232,7 +293,7 @@
    row. This is the one cell allowed to grow past a single line: a listbox is several rows tall by
    nature, and a correction covering three transactions lists three of them. */
 .corrections .marks {
-  width: 34%;
+  width: 28%;
   overflow: hidden;
 }
 
@@ -282,7 +343,10 @@
   font-size: 0.6875rem;
 }
 
-.unpair {
+/* The row's two icon buttons: quiet until pointed at, and red then, because both take something
+   away -- one the pairings, the other the whole correction. */
+.unpair,
+.delete-correction {
   display: flex;
   flex: none;
   padding: 0.125rem;
@@ -293,24 +357,36 @@
   cursor: pointer;
 }
 
-.unpair:hover:not(:disabled) {
+.unpair:hover:not(:disabled),
+.delete-correction:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--danger);
 }
 
-.unpair:focus-visible {
+.unpair:focus-visible,
+.delete-correction:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.unpair:disabled {
+.unpair:disabled,
+.delete-correction:disabled {
   cursor: progress;
   opacity: 0.5;
 }
 
-.unpair .icon {
+.unpair .icon,
+.delete-correction .icon {
   width: 0.875rem;
   height: 0.875rem;
+}
+
+/* A column of its own at the end of the row, only as wide as the icon in it. Fixed layout means
+   this width is set here rather than by the button, so the cell is the same on every row --
+   including the ones that hold no button, on a day whose corrections are settled. */
+.corrections .row-actions {
+  width: 1.75rem;
+  padding-left: 0;
 }
 
 /* The listbox offering the day's transactions. Held to its cell so a long transaction name is
@@ -375,9 +451,11 @@
   cursor: progress;
 }
 
+/* Not a category but the want of one, so it gives up the weight the real names carry. */
 .detail-table .uncategorised {
   color: var(--text-muted);
   font-style: italic;
+  font-weight: 400;
 }
 
 .detail-table .amount {

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -58,6 +59,46 @@ public class DailyBalanceController {
         }
 
         return ResponseEntity.of(service.setReviewed(date, request.reviewed()));
+    }
+
+    /**
+     * Adds a correction to a day, returning it as it was stored; 404 if the day has no stored
+     * balance, 400 if the day is already reviewed, a field is missing or the category is unknown.
+     * Every field is checked here rather than left to the database: a correction with no comment
+     * would show as a nameless row in the day panel, which names its corrections by that comment.
+     */
+    @PostMapping("/{date}/corrections")
+    public ResponseEntity<CorrectionDto> addCorrection(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestBody NewCorrectionRequest request) {
+        require(request.category() != null && !request.category().isBlank(), "category");
+        require(request.comment() != null && !request.comment().isBlank(), "comment");
+        require(request.amount() != null, "amount");
+        require(request.onlyMove() != null, "onlyMove");
+
+        return service.addCorrection(date, request)
+                .map(stored -> ResponseEntity.status(HttpStatus.CREATED).body(stored))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Removes a correction from a day together with every pairing it holds; 404 if the day or the
+     * correction is not there, 400 if the day is already reviewed. Nothing comes back: the row is
+     * gone, and the panel drops it from the list it is already holding.
+     */
+    @DeleteMapping("/{date}/corrections/{correctionId}")
+    public ResponseEntity<Void> deleteCorrection(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable long correctionId) {
+        return service.deleteCorrection(date, correctionId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.notFound().build();
+    }
+
+    private static void require(boolean given, String field) {
+        if (!given) {
+            throw new IllegalArgumentException("'" + field + "' is required");
+        }
     }
 
     /**

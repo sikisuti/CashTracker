@@ -107,14 +107,12 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
-    // The category names the group heading rather than a column of its own.
-    expect(textOf(fixture, '.transactions .group-heading th')).toBe('Élelmiszer');
-
-    // One line per row: the comment is a column of its own, not a second line under the name.
+    // One line per row, category first: nothing is a heading over the row or a line under it.
     const cells = fixture.nativeElement.querySelectorAll('.transactions tbody td');
-    expect(cells[0].textContent.trim()).toBe('Bolt');
-    expect(cells[1].textContent.trim()).toBe('kenyér');
-    expect(cells[2].textContent.trim()).toBe(`-3${NBSP}200${NBSP}Ft`);
+    expect(cells[0].textContent.trim()).toBe('Élelmiszer');
+    expect(cells[1].textContent.trim()).toBe('Bolt');
+    expect(cells[2].textContent.trim()).toBe('kenyér');
+    expect(cells[3].textContent.trim()).toBe(`-3${NBSP}200${NBSP}Ft`);
   });
 
   /** The columns are too narrow for a long comment, so the whole string hangs off the title. */
@@ -165,8 +163,8 @@ describe('DayDetailsPanelComponent', () => {
     expect(textOf(fixture, '.transactions tbody .uncategorised')).toBe('nincs kategória');
   });
 
-  /** Grouped, not merged: two shopping trips stay two rows under one heading. */
-  it('should group the transactions by category without dropping any row', () => {
+  /** Sorted, not grouped: two shopping trips stay two rows, each naming the category itself. */
+  it('should sort the transactions by category without dropping any row', () => {
     const transaction = (id: number, category: string | null, amount: number) => ({
       id,
       date: key,
@@ -190,8 +188,12 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
-    const headings = fixture.nativeElement.querySelectorAll('.transactions .group-heading th');
-    expect([...headings].map((heading: Element) => heading.textContent!.trim())).toEqual([
+    // No headings between the rows -- the category is on each row, repeated as often as it holds.
+    expect(fixture.nativeElement.querySelectorAll('.transactions .group-heading')).toHaveLength(0);
+
+    const categories = fixture.nativeElement.querySelectorAll('.transactions tbody td.category');
+    expect([...categories].map((cell: Element) => cell.textContent!.trim())).toEqual([
+      'Élelmiszer',
       'Élelmiszer',
       'Lakás',
       'nincs kategória',
@@ -222,17 +224,57 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
-    expect(textOf(fixture, '.corrections .group-heading th')).toBe('Élelmiszer');
-
     const cells = fixture.nativeElement.querySelectorAll('.corrections tbody td');
-    expect(cells[0].textContent.trim()).toBe('készpénz');
-    expect(cells[2].textContent.trim()).toBe(`-500${NBSP}Ft`);
+    expect(cells[0].textContent.trim()).toBe('Élelmiszer');
+    expect(cells[1].textContent.trim()).toBe('készpénz');
+    expect(cells[3].textContent.trim()).toBe(`-500${NBSP}Ft`);
 
     // The badges are the row's own column, so the comment cell holds nothing but the comment.
     const flags = fixture.nativeElement.querySelectorAll('.corrections tbody .marks .flag');
     expect([...flags].map((flag: Element) => flag.textContent!.trim())).toEqual(['csak átsorolás']);
     // This day carries no transactions, so its one pairing cannot be named -- only stated.
     expect(textOf(fixture, '.corrections tbody .paired-list .paired')).toBe('párosított');
+  });
+
+  it('should sort the corrections by category, each row naming its own', () => {
+    const correction = (id: number, category: string) => ({
+      id,
+      category,
+      comment: `korrekció ${id}`,
+      amount: -500,
+      onlyMove: false,
+      pairedTransactionIds: [],
+    });
+
+    const fixture = render(
+      details({
+        corrections: [
+          correction(1, 'Lakás'),
+          correction(2, ''),
+          correction(3, 'Élelmiszer'),
+          correction(4, 'Élelmiszer'),
+        ],
+      }),
+    );
+
+    expect(fixture.nativeElement.querySelectorAll('.corrections .group-heading')).toHaveLength(0);
+
+    const categories = fixture.nativeElement.querySelectorAll('.corrections tbody td.category');
+    expect([...categories].map((cell: Element) => cell.textContent!.trim())).toEqual([
+      'Élelmiszer',
+      'Élelmiszer',
+      'Lakás',
+      'nincs kategória',
+    ]);
+
+    // A blank category is the want of one, so it goes last rather than ahead of every name.
+    const comments = fixture.nativeElement.querySelectorAll('.corrections tbody .comment');
+    expect([...comments].map((cell: Element) => cell.textContent!.trim())).toEqual([
+      'korrekció 3',
+      'korrekció 4',
+      'korrekció 1',
+      'korrekció 2',
+    ]);
   });
 
   /** A correction standing on its own is the one to look at, so it is picked out of the list. */
@@ -250,7 +292,7 @@ describe('DayDetailsPanelComponent', () => {
       details({ corrections: [correction(1, [7]), correction(2, []), correction(3, [9])] }),
     );
 
-    const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr:not(.group-heading)');
+    const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr');
     expect([...rows].map((row: Element) => row.classList.contains('unpaired'))).toEqual([
       false,
       true,
@@ -330,9 +372,7 @@ describe('DayDetailsPanelComponent', () => {
     it('should offer a listbox only on the corrections that claim nothing yet', () => {
       const fixture = render(openDay());
 
-      const rows = fixture.nativeElement.querySelectorAll(
-        '.corrections tbody tr:not(.group-heading)',
-      );
+      const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr');
       expect(rows[0].querySelector('.pair')).not.toBeNull();
       expect(rows[1].querySelector('.pair')).toBeNull();
     });
@@ -412,6 +452,36 @@ describe('DayDetailsPanelComponent', () => {
       expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(0);
     });
 
+    /**
+     * The server rewrites a paired correction's amount to the sum of what it claims, so the row
+     * has to show what came back rather than the amount it was displaying a moment ago.
+     */
+    it('should show the summed amount the pairing stored', () => {
+      const fixture = render(openDay({ corrections: [correction(3)] }));
+
+      expect(textOf(fixture, '.corrections tbody .amount')).toBe(`-500${NBSP}Ft`);
+
+      choose(selects(fixture)[0], '7', '9');
+      confirmButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/3/paired-transactions`)
+        .flush({ ...correction(3, [7, 9]), amount: -6400 });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.corrections tbody .amount')).toBe(`-6${NBSP}400${NBSP}Ft`);
+    });
+
+    /** Overwritten for good, so the button says what it will do before it is pressed. */
+    it('should warn on the pair button that the amount will change', () => {
+      const fixture = render(openDay());
+
+      expect(confirmButtons(fixture)[0].getAttribute('title')).toBe(
+        'A korrekció összege a párosított tranzakciók összegére változik',
+      );
+    });
+
     it('should do nothing when the button is pressed with nothing selected', () => {
       const fixture = render(openDay());
 
@@ -477,9 +547,7 @@ describe('DayDetailsPanelComponent', () => {
     it('should offer one unpair button per paired correction, whatever it claims', () => {
       const fixture = render(openDay({ corrections: [correction(3), correction(4, [7, 9])] }));
 
-      const rows = fixture.nativeElement.querySelectorAll(
-        '.corrections tbody tr:not(.group-heading)',
-      );
+      const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr');
       expect(rows[0].querySelectorAll('.unpair')).toHaveLength(0);
       expect(rows[1].querySelectorAll('.unpair')).toHaveLength(1);
       expect(rows[1].querySelector('.unpair svg')).not.toBeNull();
@@ -544,7 +612,7 @@ describe('DayDetailsPanelComponent', () => {
         .flush('boom', { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
-      expect(textOf(fixture, '.pair-error')).toBe('A párosítás megszüntetése nem sikerült.');
+      expect(textOf(fixture, '.row-error')).toBe('A párosítás megszüntetése nem sikerült.');
       // The row is untouched, so it still lists its transaction and can be tried again.
       expect(unpairButtons(fixture)).toHaveLength(1);
       expect(pairedTexts(fixture)).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft`]);
@@ -562,12 +630,288 @@ describe('DayDetailsPanelComponent', () => {
         .flush('boom', { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
-      expect(textOf(fixture, '.pair-error')).toBe('A párosítás mentése nem sikerült.');
+      expect(textOf(fixture, '.row-error')).toBe('A párosítás mentése nem sikerült.');
       // Nothing was stored, so the listbox is still there with the choice still made.
       expect([...selects(fixture)[0].selectedOptions].map((option) => option.value)).toEqual([
         '7',
         '9',
       ]);
+    });
+  });
+
+  describe('deleting a correction', () => {
+    const correction = (id: number, pairedTransactionIds: number[] = []) => ({
+      id,
+      category: 'Élelmiszer',
+      comment: `korrekció ${id}`,
+      amount: -500,
+      onlyMove: false,
+      pairedTransactionIds,
+    });
+
+    const transaction = (id: number, owner: string) => ({
+      id,
+      date: key,
+      type: 'kártyás vásárlás',
+      transactionDateTime: '2026-08-19T10:30:00',
+      amount: -3200,
+      accountNumber: '',
+      owner,
+      comment: '',
+      category: 'Élelmiszer',
+    });
+
+    const openDay = (overrides: Partial<DayDetails> = {}) =>
+      details({
+        balance: {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: false,
+        },
+        transactions: [transaction(7, 'Bolt'), transaction(9, 'Benzinkút')],
+        corrections: [correction(3), correction(4, [7])],
+        ...overrides,
+      });
+
+    const deleteButtons = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('.corrections .delete-correction'),
+    ];
+
+    const commentTexts = (fixture: ComponentFixture<DayDetailsPanelComponent>): string[] =>
+      [...fixture.nativeElement.querySelectorAll('.corrections tbody .comment')].map(
+        (row: Element) => row.textContent!.trim(),
+      );
+
+    const urlOf = (id: number) => `/api/daily-balances/${key}/corrections/${id}`;
+
+    it('should offer one delete button per correction, whatever it claims', () => {
+      const fixture = render(openDay());
+
+      expect(deleteButtons(fixture)).toHaveLength(2);
+      expect(deleteButtons(fixture)[0].querySelector('svg')).not.toBeNull();
+    });
+
+    /** Its own column past the amount, not one more control among the pairing marks. */
+    it('should sit in the last cell of the row', () => {
+      const fixture = render(openDay());
+
+      const cells = fixture.nativeElement.querySelectorAll('.corrections tbody tr td');
+      const last = cells[cells.length - 1];
+      expect(last.classList.contains('row-actions')).toBe(true);
+      expect(last.querySelector('.delete-correction')).not.toBeNull();
+      // The marks cell keeps the pairing controls and nothing else.
+      expect(
+        fixture.nativeElement.querySelector('.corrections .marks .delete-correction'),
+      ).toBeNull();
+    });
+
+    /** A settled day is not up for editing -- no more than its pairings are. */
+    it('should offer no delete button on a reviewed day', () => {
+      const fixture = render(
+        openDay({
+          balance: {
+            date: key,
+            balance: 4818549,
+            balanceSetManually: false,
+            predicted: false,
+            reviewed: true,
+          },
+        }),
+      );
+
+      expect(deleteButtons(fixture)).toHaveLength(0);
+    });
+
+    it('should label the delete button in Hungarian, named for the row it removes', () => {
+      const fixture = render(openDay());
+
+      expect(deleteButtons(fixture)[0].getAttribute('aria-label')).toBe(
+        'Korrekció törlése – korrekció 3',
+      );
+    });
+
+    it('should remove the correction from the day without reloading it', () => {
+      const fixture = render(openDay());
+
+      deleteButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(urlOf(3));
+      expect(request.request.method).toBe('DELETE');
+
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(url);
+      expect(commentTexts(fixture)).toEqual(['korrekció 4']);
+      expect(deleteButtons(fixture)).toHaveLength(1);
+    });
+
+    /** The pairings go with it, so what it had spoken for is a plain transaction again. */
+    it('should stop fading the transactions the deleted correction claimed', () => {
+      const fixture = render(openDay());
+
+      const faded = () =>
+        [...fixture.nativeElement.querySelectorAll('.transactions tbody tr.recategorised')].map(
+          (row: Element) => row.querySelector('.owner')!.textContent!.trim(),
+        );
+      expect(faded()).toEqual(['Bolt']);
+
+      deleteButtons(fixture)[1].click();
+      fixture.detectChanges();
+
+      httpMock.expectOne(urlOf(4)).flush(null, { status: 204, statusText: 'No Content' });
+      fixture.detectChanges();
+
+      expect(faded()).toEqual([]);
+    });
+
+    it('should drop the category heading with the last correction under it', () => {
+      const fixture = render(openDay({ corrections: [correction(3)] }));
+
+      deleteButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock.expectOne(urlOf(3)).flush(null, { status: 204, statusText: 'No Content' });
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.corrections')).toBeNull();
+      expect(textOf(fixture, '.corrections-rows .status')).toBe('Nincs korrekció ezen a napon.');
+    });
+
+    it('should report a failed delete in its own Hungarian wording and keep the row', () => {
+      const fixture = render(openDay());
+
+      deleteButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock.expectOne(urlOf(3)).flush('boom', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.row-error')).toBe('A korrekció törlése nem sikerült.');
+      // Nothing was written, so the row is still there and can be tried again.
+      expect(commentTexts(fixture)).toEqual(['korrekció 3', 'korrekció 4']);
+      expect(deleteButtons(fixture)[0].hasAttribute('disabled')).toBe(false);
+    });
+
+    /** One row's edit at a time: its own controls are held while the delete is in flight. */
+    it('should hold the row while the delete is in flight', () => {
+      const fixture = render(openDay());
+
+      deleteButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      expect(deleteButtons(fixture)[0].hasAttribute('disabled')).toBe(true);
+      expect(deleteButtons(fixture)[1].hasAttribute('disabled')).toBe(false);
+
+      httpMock.expectOne(urlOf(3)).flush(null, { status: 204, statusText: 'No Content' });
+    });
+  });
+
+  describe('adding a correction', () => {
+    const openDay = (overrides: Partial<DayDetails> = {}) =>
+      details({
+        balance: {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: false,
+        },
+        ...overrides,
+      });
+
+    const addButton = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement | null =>
+      fixture.nativeElement.querySelector('.summary .add-correction');
+
+    /** Opens the form and answers the categories it loads with. */
+    const openForm = (fixture: ComponentFixture<DayDetailsPanelComponent>): void => {
+      addButton(fixture)!.click();
+      fixture.detectChanges();
+
+      httpMock.expectOne('/api/categories').flush([{ id: 1, name: 'Élelmiszer' }]);
+      fixture.detectChanges();
+    };
+
+    it('should offer the button inline with the balance it adjusts', () => {
+      const fixture = render(openDay());
+
+      expect(addButton(fixture)!.textContent!.trim()).toContain('Új korrekció');
+      // Inline with the balance, not under the list of corrections it will join.
+      expect(fixture.nativeElement.querySelector('.summary .balance')).not.toBeNull();
+    });
+
+    /** A settled day takes no new rows, and the server would refuse them anyway. */
+    it('should offer no button on a reviewed day', () => {
+      const fixture = render(details());
+
+      expect(addButton(fixture)).toBeNull();
+    });
+
+    it('should open the form only once the button is pressed', () => {
+      const fixture = render(openDay());
+
+      expect(fixture.nativeElement.querySelector('app-new-correction-dialog')).toBeNull();
+
+      openForm(fixture);
+
+      expect(fixture.nativeElement.querySelector('dialog')).not.toBeNull();
+    });
+
+    it('should list a stored correction without reloading the day', () => {
+      const fixture = render(openDay());
+      openForm(fixture);
+
+      const dialog = fixture.debugElement.query(
+        (node) => node.name === 'app-new-correction-dialog',
+      );
+      dialog.componentInstance.added.emit({
+        id: 11,
+        category: 'Élelmiszer',
+        comment: 'készpénz',
+        amount: -500,
+        onlyMove: false,
+        pairedTransactionIds: [],
+      });
+      fixture.detectChanges();
+
+      httpMock.expectNone(url);
+      expect(fixture.nativeElement.querySelector('dialog')).toBeNull();
+      expect(textOf(fixture, '.corrections tbody td.category')).toBe('Élelmiszer');
+      expect(textOf(fixture, '.corrections tbody .comment')).toBe('készpénz');
+      // Written but not yet paired, so it is flagged for a second look like any other.
+      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(1);
+    });
+
+    it('should close the form on a cancel, storing nothing', () => {
+      const fixture = render(openDay());
+      openForm(fixture);
+
+      const dialog = fixture.debugElement.query(
+        (node) => node.name === 'app-new-correction-dialog',
+      );
+      dialog.componentInstance.cancelled.emit();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('dialog')).toBeNull();
+      expect(textOf(fixture, '.corrections-rows .status')).toBe('Nincs korrekció ezen a napon.');
+    });
+
+    /** The form is for the day it was opened on, so it goes when the selection moves. */
+    it('should close the form when the selection moves to another day', () => {
+      const fixture = render(openDay());
+      openForm(fixture);
+
+      const other = '2026-08-20';
+      fixture.componentRef.setInput('day', { ...day(), key: other, date: new Date(2026, 7, 20) });
+      fixture.detectChanges();
+
+      httpMock.expectOne(`/api/daily-balances/${other}`).flush(openDay());
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('dialog')).toBeNull();
     });
   });
 

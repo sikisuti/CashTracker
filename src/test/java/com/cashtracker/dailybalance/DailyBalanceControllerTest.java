@@ -24,6 +24,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -115,6 +116,100 @@ class DailyBalanceControllerTest {
                         .contentType(APPLICATION_JSON)
                         .content("{\"reviewed\":false}"))
                 .andExpect(status().isNotFound());
+    }
+
+    private static final String CORRECTIONS = "/api/daily-balances/2026-08-19/corrections";
+
+    private static final String NEW_CORRECTION =
+            "{\"category\":\"Elelmiszer\",\"comment\":\"keszpenz\",\"amount\":-500,\"onlyMove\":false}";
+
+    @Test
+    void addsACorrectionToADayAndReportsItCreated() throws Exception {
+        when(service.addCorrection(any(), any())).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())));
+
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(3))
+                .andExpect(jsonPath("$.category").value("Elelmiszer"))
+                .andExpect(jsonPath("$.amount").value(-500))
+                .andExpect(jsonPath("$.pairedTransactionIds", hasSize(0)));
+
+        verify(service).addCorrection(DATE,
+                new NewCorrectionRequest("Elelmiszer", "keszpenz", -500L, false));
+    }
+
+    @Test
+    void reportsNotFoundWhenAddingACorrectionToADayWithoutAStoredBalance() throws Exception {
+        when(service.addCorrection(any(), any())).thenReturn(Optional.empty());
+
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void reportsBadRequestWhenAddingACorrectionToAReviewedDay() throws Exception {
+        when(service.addCorrection(any(), any())).thenThrow(new IllegalArgumentException("reviewed"));
+
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** A nameless correction would be a blank row in the panel, which names them by comment. */
+    @Test
+    void rejectsACorrectionWithABlankCommentAsBadRequest() throws Exception {
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"  \",\"amount\":-500,\"onlyMove\":false}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).addCorrection(any(), any());
+    }
+
+    /** An omitted amount must not be read as nought, nor an omitted flag as new money. */
+    @Test
+    void rejectsACorrectionMissingItsAmountOrFlagAsBadRequest() throws Exception {
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"keszpenz\",\"onlyMove\":false}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"keszpenz\",\"amount\":-500}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).addCorrection(any(), any());
+    }
+
+    @Test
+    void rejectsACorrectionWithoutACategoryAsBadRequest() throws Exception {
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON)
+                        .content("{\"comment\":\"keszpenz\",\"amount\":-500,\"onlyMove\":false}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).addCorrection(any(), any());
+    }
+
+    private static final String ONE_CORRECTION = "/api/daily-balances/2026-08-19/corrections/3";
+
+    @Test
+    void removesACorrectionFromItsDay() throws Exception {
+        when(service.deleteCorrection(DATE, 3L)).thenReturn(true);
+
+        mockMvc.perform(delete(ONE_CORRECTION)).andExpect(status().isNoContent());
+
+        verify(service).deleteCorrection(DATE, 3L);
+    }
+
+    @Test
+    void reportsNotFoundWhenDeletingACorrectionThatIsNotThere() throws Exception {
+        when(service.deleteCorrection(DATE, 3L)).thenReturn(false);
+
+        mockMvc.perform(delete(ONE_CORRECTION)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void reportsBadRequestWhenDeletingOnAReviewedDay() throws Exception {
+        when(service.deleteCorrection(DATE, 3L)).thenThrow(new IllegalArgumentException("reviewed"));
+
+        mockMvc.perform(delete(ONE_CORRECTION)).andExpect(status().isBadRequest());
     }
 
     private static final String PAIRINGS = "/api/daily-balances/2026-08-19/corrections/3/paired-transactions";

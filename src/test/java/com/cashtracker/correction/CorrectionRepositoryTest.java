@@ -127,6 +127,40 @@ class CorrectionRepositoryTest {
                 .containsExactly("Benzinkut");
     }
 
+    /** The rewritten amount is stored, not merely computed: it is what every later read returns. */
+    @Test
+    void storesTheSumOfThePairedTransactionsAsTheAmount() {
+        setUpDay();
+        Transaction first = transaction("Bolt", -3200);
+        Transaction second = transaction("Benzinkut", -6600);
+        Correction stored = reload(correction(Set.of()));
+
+        stored.setPairedTransactions(Set.of(
+                entityManager.getEntityManager().getReference(Transaction.class, first.getId()),
+                entityManager.getEntityManager().getReference(Transaction.class, second.getId())));
+        repository.save(stored);
+
+        assertThat(reload(stored).getAmount()).isEqualTo(-9800);
+    }
+
+    /** Nothing keeps the figure the pairing overwrote, so releasing them leaves the sum standing. */
+    @Test
+    void keepsTheSummedAmountAfterThePairingsAreReleased() {
+        setUpDay();
+        Correction stored = reload(correction(Set.of(transaction("Bolt", -3200))));
+        stored.setPairedTransactions(Set.of(
+                entityManager.getEntityManager().getReference(Transaction.class,
+                        stored.getPairedTransactions().iterator().next().getId())));
+        repository.save(stored);
+
+        Correction summed = reload(stored);
+        summed.setPairedTransactions(Set.of());
+        repository.save(summed);
+
+        assertThat(reload(summed).getAmount()).isEqualTo(-3200);
+        assertThat(reload(summed).getPairedTransactions()).isEmpty();
+    }
+
     @Test
     void releasesEveryPairingWhenSetToNothing() {
         setUpDay();
@@ -151,6 +185,35 @@ class CorrectionRepositoryTest {
         repository.save(stored);
 
         assertThat(reload(stored).getPairedTransactions()).hasSize(2);
+    }
+
+    /**
+     * Deleting the entity has to take its join rows with it. SQLite leaves foreign keys
+     * unenforced, so nothing cascades in the database -- what clears them is Hibernate emptying the
+     * collection it owns, which it only does for an entity deleted through the persistence context.
+     */
+    @Test
+    void takesThePairingsWithItWhenTheCorrectionIsDeleted() {
+        setUpDay();
+        Transaction paired = transaction("Bolt", -3200);
+        Correction stored = reload(correction(Set.of(paired)));
+        Long correctionId = stored.getId();
+
+        repository.delete(stored);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findById(correctionId)).isEmpty();
+        assertThat(joinRowsOf(correctionId)).isZero();
+        // Only the correction goes: the transaction it pointed at is the bank's row, not its own.
+        assertThat(entityManager.find(Transaction.class, paired.getId())).isNotNull();
+    }
+
+    private long joinRowsOf(Long correctionId) {
+        return ((Number) entityManager.getEntityManager()
+                .createNativeQuery("SELECT COUNT(*) FROM correction_paired_transactions WHERE correction_id = ?1")
+                .setParameter(1, correctionId)
+                .getSingleResult()).longValue();
     }
 
     /** The legacy import's wipe leans on this: a bare DELETE would leave the join rows behind. */

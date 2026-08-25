@@ -34,192 +34,246 @@
             <span class="flag reviewed">ellenőrzött</span>
           }
         </span>
+
+        <!-- Inline with the balance it adjusts, and only while the day is still open: a reviewed
+             day is settled, and the server would refuse the row anyway. -->
+        @if (dayOpen()) {
+          <button type="button" class="add-correction" (click)="add()">
+            <span class="plus" aria-hidden="true">+</span>
+            Új korrekció
+          </button>
+        }
       </section>
 
-      <section class="rows">
+      @if (adding()) {
+        <app-new-correction-dialog
+          [day]="day()"
+          (added)="correctionAdded($event)"
+          (cancelled)="cancelAdd()"
+        />
+      }
+
+      <section class="rows corrections-rows">
         <h3>Korrekciók</h3>
-        @if (pairError(); as failure) {
-          <p class="status error pair-error">
-            {{
-              failure === 'pair'
-                ? 'A párosítás mentése nem sikerült.'
-                : 'A párosítás megszüntetése nem sikerült.'
-            }}
+        @if (rowError(); as failure) {
+          <p class="status error row-error">
+            @switch (failure) {
+              @case ('pair') {
+                A párosítás mentése nem sikerült.
+              }
+              @case ('unpair') {
+                A párosítás megszüntetése nem sikerült.
+              }
+              @case ('delete') {
+                A korrekció törlése nem sikerült.
+              }
+            }
           </p>
         }
         @if (detail.corrections.length) {
-          <!-- One tbody per category: the heading names it, so the rows below no longer repeat it. -->
+          <!-- One flat run of rows in category order, each naming its own category. -->
           <table class="detail-table corrections">
             <thead>
               <tr>
+                <th scope="col" class="category">Kategória</th>
                 <th scope="col" class="what">Megjegyzés</th>
                 <th scope="col" class="marks">Jelölés</th>
                 <th scope="col" class="amount">Összeg</th>
+                <!-- The delete buttons' column: labelled rather than headed, since a heading over
+                     a column of icons has nothing to add on screen. -->
+                <th scope="col" class="row-actions" aria-label="Műveletek"></th>
               </tr>
             </thead>
-            @for (group of correctionGroups(); track group.category) {
-              <tbody class="category-group">
-                <tr class="group-heading">
-                  <th scope="colgroup" colspan="3">
-                    @if (group.category; as category) {
+            <tbody>
+              @for (correction of sortedCorrections(); track correction.id) {
+                <!-- Unpaired: an adjustment standing on its own rather than re-categorising a
+                       transaction, so it is the one worth a second look. -->
+                <tr [class.unpaired]="!correction.pairedTransactionIds.length">
+                  <td class="category" [title]="correction.category">
+                    @if (correction.category.trim(); as category) {
                       {{ category }}
                     } @else {
                       <span class="uncategorised">nincs kategória</span>
                     }
-                  </th>
-                </tr>
+                  </td>
+                  <td class="what" [title]="correction.comment">
+                    <span class="comment">{{ correction.comment }}</span>
+                  </td>
+                  <td class="marks">
+                    <span class="pairing">
+                      @if (correction.onlyMove) {
+                        <span class="flags">
+                          <span class="flag manual">csak átsorolás</span>
+                        </span>
+                      }
 
-                @for (correction of group.rows; track correction.id) {
-                  <!-- Unpaired: an adjustment standing on its own rather than re-categorising a
-                       transaction, so it is the one worth a second look. -->
-                  <tr [class.unpaired]="!correction.pairedTransactionIds.length">
-                    <td class="what" [title]="correction.comment">
-                      <span class="comment">{{ correction.comment }}</span>
-                    </td>
-                    <td class="marks">
-                      <span class="pairing">
-                        @if (correction.onlyMove) {
-                          <span class="flags">
-                            <span class="flag manual">csak átsorolás</span>
-                          </span>
-                        }
-
-                        <!-- Paired: the chosen transactions stand as a plain list, with one button
+                      <!-- Paired: the chosen transactions stand as a plain list, with one button
                              that releases the lot and brings the listbox back. -->
-                        @if (pairedIds(correction); as pairedIds) {
-                          @if (pairedIds.length) {
-                            <span class="paired-list">
-                              @for (pairedId of pairedIds; track pairedId) {
-                                <span
-                                  class="paired"
-                                  [class.unnamed]="!pairedTransaction(pairedId)"
-                                  [title]="pairingLabel(pairedId)"
-                                >
-                                  {{ pairingLabel(pairedId) }}
-                                </span>
-                              }
-                            </span>
-
-                            @if (dayOpen()) {
-                              <button
-                                type="button"
-                                class="unpair"
-                                [disabled]="pairing() === correction.id"
-                                [attr.aria-label]="
-                                  'Minden párosítás megszüntetése – ' + correction.comment
-                                "
-                                title="Minden párosítás megszüntetése"
-                                (click)="unpair(correction)"
+                      @if (pairedIds(correction); as pairedIds) {
+                        @if (pairedIds.length) {
+                          <span class="paired-list">
+                            @for (pairedId of pairedIds; track pairedId) {
+                              <span
+                                class="paired"
+                                [class.unnamed]="!pairedTransaction(pairedId)"
+                                [title]="pairingLabel(pairedId)"
                               >
-                                <!-- A chain in two halves: the link this button breaks. -->
-                                <svg
-                                  class="icon"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  stroke-width="2"
-                                  stroke-linecap="round"
-                                  aria-hidden="true"
-                                >
-                                  <path d="M9.5 7H7a5 5 0 0 0 0 10h2.5" />
-                                  <path d="M14.5 7H17a5 5 0 0 1 0 10h-2.5" />
-                                  <path d="M12 4.5v2" />
-                                  <path d="M12 17.5v2" />
-                                </svg>
-                              </button>
+                                {{ pairingLabel(pairedId) }}
+                              </span>
                             }
-                          }
-                        }
+                          </span>
 
-                        <!-- Unpaired and still open: pick any number of the day's transactions at
-                             once. Nothing is stored until the button beside it is pressed. -->
-                        @if (offerableTo(correction); as offerable) {
-                          @if (offerable.length) {
-                            <select
-                              #listbox
-                              multiple
-                              class="pair"
-                              [size]="listboxRows(offerable)"
-                              [disabled]="pairing() === correction.id"
-                              [attr.aria-label]="'Párosítás tranzakciókkal – ' + correction.comment"
-                            >
-                              @for (transaction of offerable; track transaction.id) {
-                                <option [value]="transaction.id">
-                                  {{ transactionLabel(transaction) }}
-                                </option>
-                              }
-                            </select>
-
+                          @if (dayOpen()) {
                             <button
                               type="button"
-                              class="confirm-pair"
-                              [disabled]="pairing() === correction.id"
-                              (click)="pair(correction, listbox)"
+                              class="unpair"
+                              [disabled]="editing() === correction.id"
+                              [attr.aria-label]="
+                                'Minden párosítás megszüntetése – ' + correction.comment
+                              "
+                              title="Minden párosítás megszüntetése"
+                              (click)="unpair(correction)"
                             >
-                              Párosítás
+                              <!-- A chain in two halves: the link this button breaks. -->
+                              <svg
+                                class="icon"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M9.5 7H7a5 5 0 0 0 0 10h2.5" />
+                                <path d="M14.5 7H17a5 5 0 0 1 0 10h-2.5" />
+                                <path d="M12 4.5v2" />
+                                <path d="M12 17.5v2" />
+                              </svg>
                             </button>
                           }
                         }
-                      </span>
-                    </td>
-                    <td class="amount" [class.negative]="correction.amount < 0">
-                      {{
-                        correction.amount
-                          | currency: formats.currency : 'symbol' : formats.currencyDigits
-                      }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            }
+                      }
+
+                      <!-- Unpaired and still open: pick any number of the day's transactions at
+                             once. Nothing is stored until the button beside it is pressed. -->
+                      @if (offerableTo(correction); as offerable) {
+                        @if (offerable.length) {
+                          <select
+                            #listbox
+                            multiple
+                            class="pair"
+                            [size]="listboxRows(offerable)"
+                            [disabled]="editing() === correction.id"
+                            [attr.aria-label]="'Párosítás tranzakciókkal – ' + correction.comment"
+                          >
+                            @for (transaction of offerable; track transaction.id) {
+                              <option [value]="transaction.id">
+                                {{ transactionLabel(transaction) }}
+                              </option>
+                            }
+                          </select>
+
+                          <!-- Pairing overwrites the correction's own amount with the sum of
+                                 what it claims, and the figure typed in by hand does not come
+                                 back -- so the button says so before it is pressed. -->
+                          <button
+                            type="button"
+                            class="confirm-pair"
+                            [disabled]="editing() === correction.id"
+                            title="A korrekció összege a párosított tranzakciók összegére változik"
+                            (click)="pair(correction, listbox)"
+                          >
+                            Párosítás
+                          </button>
+                        }
+                      }
+                    </span>
+                  </td>
+                  <td class="amount" [class.negative]="correction.amount < 0">
+                    {{
+                      correction.amount
+                        | currency: formats.currency : 'symbol' : formats.currencyDigits
+                    }}
+                  </td>
+                  <!-- At the end of the row rather than among the pairing controls: it takes the
+                         whole correction away, not one of the marks against it. -->
+                  <td class="row-actions">
+                    @if (dayOpen()) {
+                      <button
+                        type="button"
+                        class="delete-correction"
+                        [disabled]="editing() === correction.id"
+                        [attr.aria-label]="'Korrekció törlése – ' + correction.comment"
+                        title="Korrekció törlése a párosításaival együtt"
+                        (click)="remove(correction)"
+                      >
+                        <!-- A bin: lid, handle, body and the two bars down its front. -->
+                        <svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M4 7h16" />
+                          <path d="M9 7V4h6v3" />
+                          <path d="M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12" />
+                          <path d="M10 11v5" />
+                          <path d="M14 11v5" />
+                        </svg>
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
           </table>
         } @else {
           <p class="status">Nincs korrekció ezen a napon.</p>
         }
       </section>
 
-      <section class="rows">
+      <section class="rows transactions-rows">
         <h3>Tranzakciók</h3>
         @if (detail.transactions.length) {
           <table class="detail-table transactions">
             <thead>
               <tr>
+                <th scope="col" class="category">Kategória</th>
                 <th scope="col" class="what">Megnevezés</th>
                 <th scope="col" class="note">Megjegyzés</th>
                 <th scope="col" class="amount">Összeg</th>
               </tr>
             </thead>
-            @for (group of transactionGroups(); track group.category) {
-              <tbody class="category-group">
-                <tr class="group-heading">
-                  <th scope="colgroup" colspan="3">
-                    @if (group.category; as category) {
+            <tbody>
+              @for (transaction of sortedTransactions(); track transaction.id) {
+                <tr [class.recategorised]="isRecategorised(transaction)">
+                  <td class="category" [title]="transaction.category">
+                    @if (transaction.category?.trim(); as category) {
                       {{ category }}
                     } @else {
                       <span class="uncategorised">nincs kategória</span>
                     }
-                  </th>
+                  </td>
+                  <td class="what" [title]="transaction.owner || transaction.type">
+                    <span class="owner">{{ transaction.owner || transaction.type }}</span>
+                  </td>
+                  <!-- Clipped to the column, so the full comment lives in the title. -->
+                  <td class="note" [title]="transaction.comment">
+                    <span class="comment">{{ transaction.comment }}</span>
+                  </td>
+                  <td class="amount" [class.negative]="transaction.amount < 0">
+                    {{
+                      transaction.amount
+                        | currency: formats.currency : 'symbol' : formats.currencyDigits
+                    }}
+                  </td>
                 </tr>
-
-                @for (transaction of group.rows; track transaction.id) {
-                  <tr [class.recategorised]="isRecategorised(transaction)">
-                    <td class="what" [title]="transaction.owner || transaction.type">
-                      <span class="owner">{{ transaction.owner || transaction.type }}</span>
-                    </td>
-                    <!-- Clipped to the column, so the full comment lives in the title. -->
-                    <td class="note" [title]="transaction.comment">
-                      <span class="comment">{{ transaction.comment }}</span>
-                    </td>
-                    <td class="amount" [class.negative]="transaction.amount < 0">
-                      {{
-                        transaction.amount
-                          | currency: formats.currency : 'symbol' : formats.currencyDigits
-                      }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            }
+              }
+            </tbody>
           </table>
         } @else {
           <p class="status">Nincs tranzakció ezen a napon.</p>

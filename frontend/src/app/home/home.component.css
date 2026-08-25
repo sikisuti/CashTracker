@@ -39,11 +39,16 @@
 
    The month list is what gets capped, not the page: a day row is a handful of short fields and
    gains nothing from more width, so every pixel past the cap goes to the detail panel, whose
-   tables (comments, categories) are the part that actually reads better wide. */
+   tables (comments, categories) are the part that actually reads better wide.
+
+   The panel's floor is set by its widest table -- the corrections, at five columns since each row
+   names its own category. Below about 30rem the two text columns are squeezed to nothing between
+   the fixed amount and the pairing controls, so the floor is what keeps them readable rather than
+   a round number. */
 .layout {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 50.5rem) minmax(24rem, 1fr);
+  grid-template-columns: minmax(0, 50.5rem) minmax(30rem, 1fr);
   gap: 1.5rem;
 }
 

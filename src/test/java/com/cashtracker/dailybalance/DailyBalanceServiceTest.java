@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.cashtracker.category.Category;
+import com.cashtracker.category.CategoryRepository;
 import com.cashtracker.correction.Correction;
 import com.cashtracker.correction.CorrectionDto;
 import com.cashtracker.correction.CorrectionRepository;
@@ -39,6 +40,9 @@ class DailyBalanceServiceTest {
 
     @Mock
     private CorrectionRepository correctionRepository;
+
+    @Mock
+    private CategoryRepository categoryRepository;
 
     @InjectMocks
     private DailyBalanceService service;
@@ -142,14 +146,132 @@ class DailyBalanceServiceTest {
     }
 
     private static Transaction transactionOf(DailyBalance day, long id) {
+        return transactionOf(day, id, -3200);
+    }
+
+    private static Transaction transactionOf(DailyBalance day, long id, long amount) {
         Transaction transaction = new Transaction(day, "kartyas vasarlas", LocalDateTime.of(2026, 8, 19, 10, 30),
-                -3200, "1234", "Bolt", "kenyer", new Category("Elelmiszer"));
+                amount, "1234", "Bolt", "kenyer", new Category("Elelmiszer"));
         ReflectionTestUtils.setField(transaction, "id", id);
         return transaction;
     }
 
     private static Correction correctionOf(DailyBalance day, Transaction... paired) {
         return new Correction(day, new Category("Elelmiszer"), "keszpenz", -500, false, Set.of(paired));
+    }
+
+    private static final NewCorrectionRequest NEW_CORRECTION =
+            new NewCorrectionRequest("Elelmiszer", "keszpenz", -500L, true);
+
+    @Test
+    void addsTheCorrectionToTheDayUnderTheNamedCategory() {
+        DailyBalance day = storedDay(false);
+        Category groceries = new Category("Elelmiszer");
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(groceries));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.addCorrection(DATE, NEW_CORRECTION)).get()
+                .isEqualTo(new CorrectionDto(null, "Elelmiszer", "keszpenz", -500, true, List.of()));
+
+        ArgumentCaptor<Correction> saved = ArgumentCaptor.forClass(Correction.class);
+        verify(correctionRepository).save(saved.capture());
+        assertThat(saved.getValue().getDailyBalance()).isSameAs(day);
+        assertThat(saved.getValue().getCategory()).isSameAs(groceries);
+    }
+
+    /** Pairing is a separate edit -- a correction is added first and claimed against afterwards. */
+    @Test
+    void addsACorrectionThatClaimsNoTransactionYet() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.addCorrection(DATE, NEW_CORRECTION)).get()
+                .extracting(CorrectionDto::pairedTransactionIds).isEqualTo(List.of());
+    }
+
+    @Test
+    void trimsTheCommentOfANewCorrection() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.addCorrection(DATE, new NewCorrectionRequest("Elelmiszer", "  keszpenz  ", -500L, false)))
+                .get().extracting(CorrectionDto::comment).isEqualTo("keszpenz");
+    }
+
+    @Test
+    void addsNothingWhenTheDayHasNoStoredBalance() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.empty());
+
+        assertThat(service.addCorrection(DATE, NEW_CORRECTION)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Symmetric with pairing: a settled day takes no new rows either. */
+    @Test
+    void rejectsANewCorrectionOnAReviewedDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.addCorrection(DATE, NEW_CORRECTION));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void rejectsANewCorrectionUnderACategoryThatIsNotThere() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.empty());
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.addCorrection(DATE, NEW_CORRECTION));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Deleted through the persistence context, so the join rows it owns go with it. */
+    @Test
+    void deletesACorrectionOfTheDay() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day, transactionOf(day, 7L));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+
+        assertThat(service.deleteCorrection(DATE, 3L)).isTrue();
+        verify(correctionRepository).delete(correction);
+    }
+
+    @Test
+    void deletesNothingWhenTheDayHasNoStoredBalance() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.empty());
+
+        assertThat(service.deleteCorrection(DATE, 3L)).isFalse();
+        verify(correctionRepository, never()).delete(any());
+    }
+
+    @Test
+    void deletesNothingWhenTheCorrectionIsNotThere() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThat(service.deleteCorrection(DATE, 3L)).isFalse();
+        verify(correctionRepository, never()).delete(any());
+    }
+
+    /** Deleting by id alone would let one day's button remove another day's row. */
+    @Test
+    void deletesNothingWhenTheCorrectionBelongsToAnotherDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(otherDay())));
+
+        assertThat(service.deleteCorrection(DATE, 3L)).isFalse();
+        verify(correctionRepository, never()).delete(any());
+    }
+
+    @Test
+    void rejectsADeleteOnAReviewedDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.deleteCorrection(DATE, 3L));
+        verify(correctionRepository, never()).delete(any());
     }
 
     /** The whole point of the join table: one correction covering several of the day's rows. */
@@ -185,6 +307,67 @@ class DailyBalanceServiceTest {
         service.setPairedTransactions(DATE, 3L, List.of(9L));
 
         assertThat(correction.getPairedTransactions()).containsExactly(second);
+    }
+
+    /** A correction re-categorising transactions is worth exactly what it re-categorises. */
+    @Test
+    void rewritesTheAmountToTheSumOfWhatTheCorrectionClaims() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(day, 7L, -3200)));
+        when(transactionRepository.findById(9L)).thenReturn(Optional.of(transactionOf(day, 9L, -6600)));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.setPairedTransactions(DATE, 3L, List.of(7L, 9L))).get()
+                .extracting(CorrectionDto::amount).isEqualTo(-9800L);
+        assertThat(correction.getAmount()).isEqualTo(-9800);
+    }
+
+    /** Re-pairing sums the new selection, not the one it replaces. */
+    @Test
+    void rewritesTheAmountAgainWhenThePairingChanges() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day, transactionOf(day, 7L, -3200));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(9L)).thenReturn(Optional.of(transactionOf(day, 9L, -6600)));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.setPairedTransactions(DATE, 3L, List.of(9L));
+
+        assertThat(correction.getAmount()).isEqualTo(-6600);
+    }
+
+    /** The sum follows the pairings, so a transaction named twice must not be counted twice. */
+    @Test
+    void countsATransactionOnceInTheSumHoweverOftenItIsNamed() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(day, 7L, -3200)));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.setPairedTransactions(DATE, 3L, List.of(7L, 7L));
+
+        assertThat(correction.getAmount()).isEqualTo(-3200);
+    }
+
+    /** Nothing keeps the overwritten figure, so releasing the pairings leaves the sum standing. */
+    @Test
+    void leavesTheSummedAmountBehindWhenThePairingsAreReleased() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day);
+        // Pairing is what overwrote the amount; -500 was gone the moment this ran.
+        correction.setPairedTransactions(List.of(transactionOf(day, 7L, -3200)));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.clearPairedTransactions(DATE, 3L)).get()
+                .extracting(CorrectionDto::amount).isEqualTo(-3200L);
     }
 
     @Test
