@@ -70,7 +70,7 @@ export function buildMonthWindow(
       key: `${first.getFullYear()}-${pad(first.getMonth() + 1)}`,
       date: first,
       days,
-      closingBalance: days.filter((day) => day.balance !== null).at(-1)?.balance ?? null,
+      openingBalance: days.find((day) => day.balance !== null)?.balance ?? null,
     };
   });
 }

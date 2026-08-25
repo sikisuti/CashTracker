@@ -62,24 +62,24 @@ describe('month.util', () => {
     expect(months[0].days[1].balance!.balance).toBe(500);
   });
 
-  it('should summarise a month by its last day with data', () => {
+  it('should summarise a month by its first day with data', () => {
     const months = buildMonthWindow(
       anchor,
       0,
       0,
       new Map([
-        ['2026-08-02', balance('2026-08-02', 500)],
-        ['2026-08-09', balance('2026-08-09', 900, true)],
+        ['2026-08-02', balance('2026-08-02', 500, true)],
+        ['2026-08-09', balance('2026-08-09', 900)],
       ]),
     );
 
-    expect(months[0].closingBalance!.balance).toBe(900);
-    expect(months[0].closingBalance!.predicted).toBe(true);
+    expect(months[0].openingBalance!.balance).toBe(500);
+    expect(months[0].openingBalance!.predicted).toBe(true);
   });
 
-  it('should report no closing balance for a month with no data', () => {
+  it('should report no opening balance for a month with no data', () => {
     const months = buildMonthWindow(anchor, 0, 0, new Map());
 
-    expect(months[0].closingBalance).toBeNull();
+    expect(months[0].openingBalance).toBeNull();
   });
 });

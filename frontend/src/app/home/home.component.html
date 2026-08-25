@@ -42,9 +42,9 @@
           </svg>
           <span class="month-name">{{ month.date | date: formats.month }}</span>
 
-          @if (month.closingBalance; as closing) {
-            <span class="balance" [class.predicted]="closing.predicted">
-              {{ closing.balance | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+          @if (month.openingBalance; as opening) {
+            <span class="balance" [class.predicted]="opening.predicted">
+              {{ opening.balance | currency: formats.currency : 'symbol' : formats.currencyDigits }}
             </span>
           } @else {
             <span class="no-data">nincs adat</span>

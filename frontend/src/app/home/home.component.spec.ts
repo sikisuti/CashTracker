@@ -332,8 +332,8 @@ describe('HomeComponent', () => {
     expect(textOf(fixture, '.day-panel .status')).toBe('Ehhez a naphoz nincs tárolt adat.');
   });
 
-  it('should summarise each month with its closing balance and no day count', () => {
-    const fixture = render([balanceOn(1), balanceOn(2, { balance: 777000 })]);
+  it('should summarise each month with its opening balance and no day count', () => {
+    const fixture = render([balanceOn(1, { balance: 777000 }), balanceOn(2)]);
 
     const header = fixture.nativeElement.querySelector('.month.current .month-header');
     expect(header.querySelector('.balance').textContent.trim()).toBe(`777${NBSP}000${NBSP}Ft`);

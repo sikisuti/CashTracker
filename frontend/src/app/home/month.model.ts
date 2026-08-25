@@ -18,6 +18,6 @@ export interface MonthEntry {
   /** First day of the month, used for display formatting. */
   date: Date;
   days: DayEntry[];
-  /** Balance of the last day in the month that has one, or null when the month has no data. */
-  closingBalance: DailyBalance | null;
+  /** Balance of the first day in the month that has one, or null when the month has no data. */
+  openingBalance: DailyBalance | null;
 }
