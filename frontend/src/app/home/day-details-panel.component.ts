@@ -9,7 +9,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
 import { groupByCategory } from './category-group.util';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
@@ -52,21 +52,37 @@ export class DayDetailsPanelComponent {
   );
 
   /**
-   * Whether an unpaired correction can be paired up from here. A reviewed day is settled, and a
-   * day with no transactions -- a predicted one, typically -- has nothing to offer in the list.
+   * Whether the day's pairings are still open to editing. A reviewed day is settled: it offers
+   * neither the dropdown nor the button that undoes it.
    */
-  protected readonly canPair = computed(() => {
+  protected readonly dayOpen = computed(() => {
     const details = this.details();
-    return !!details && !details.balance.reviewed && details.transactions.length > 0;
+    return !!details && !details.balance.reviewed;
   });
 
-  /** The correction whose pairing is in flight, so its dropdown can be held disabled. */
+  /** A day with no transactions -- a predicted one, typically -- has nothing to offer in the list. */
+  protected readonly canPair = computed(
+    () => this.dayOpen() && (this.details()?.transactions.length ?? 0) > 0,
+  );
+
+  /** The correction whose pairing is in flight, so its controls can be held disabled. */
   protected readonly pairing = signal<number | null>(null);
-  protected readonly pairFailed = signal(false);
+  /** Which way the last pairing change failed, so the message can say which. */
+  protected readonly pairError = signal<'pair' | 'unpair' | null>(null);
 
   /** The day's transactions by id, for naming the one a paired correction points at. */
   private readonly transactionsById = computed(
     () => new Map(this.details()?.transactions.map((row) => [row.id, row]) ?? []),
+  );
+
+  /** The transactions some correction already re-categorises, read off the corrections. */
+  private readonly recategorisedIds = computed(
+    () =>
+      new Set(
+        this.details()
+          ?.corrections.map((correction) => correction.pairedTransactionId)
+          .filter((id) => id !== null) ?? [],
+      ),
   );
 
   private readonly key = computed(() => this.day().key);
@@ -108,6 +124,14 @@ export class DayDetailsPanelComponent {
   }
 
   /**
+   * Whether a correction already accounts for this transaction, in which case the row is faded:
+   * the money is still there, but it has been spoken for further down the panel.
+   */
+  protected isRecategorised(transaction: DayTransaction): boolean {
+    return this.recategorisedIds().has(transaction.id);
+  }
+
+  /**
    * How a transaction is named in one line, e.g. "Bolt · -3 200 Ft". Shared by the pairing
    * dropdown and the paired row it produces, so the two cannot describe the same row differently.
    */
@@ -122,11 +146,7 @@ export class DayDetailsPanelComponent {
     return `${transaction.owner || transaction.type} · ${amount}`;
   }
 
-  /**
-   * Pairs a correction with the transaction picked from its dropdown. The answer replaces that one
-   * correction in place rather than triggering a reload: the rest of the day is unchanged, and the
-   * stored row is what comes back.
-   */
+  /** Pairs a correction with the transaction picked from its dropdown. */
   protected pair(correction: DayCorrection, event: Event): void {
     const select = event.target as HTMLSelectElement;
     const transactionId = Number(select.value);
@@ -135,32 +155,55 @@ export class DayDetailsPanelComponent {
       return;
     }
 
-    this.pairing.set(correction.id);
-    this.pairFailed.set(false);
+    this.change(
+      this.dailyBalanceService.pairCorrection(this.key(), correction.id, transactionId),
+      correction.id,
+      'pair',
+      // Nothing was stored, so put the dropdown back to its unchosen state.
+      () => (select.value = ''),
+    );
+  }
 
-    this.pairRequest = this.dailyBalanceService
-      .pairCorrection(this.key(), correction.id, transactionId)
-      .subscribe({
-        next: (paired) => {
-          this.pairing.set(null);
-          this.details.update((details) =>
-            details
-              ? {
-                  ...details,
-                  corrections: details.corrections.map((row) =>
-                    row.id === paired.id ? paired : row,
-                  ),
-                }
-              : details,
-          );
-        },
-        error: () => {
-          this.pairing.set(null);
-          this.pairFailed.set(true);
-          // Nothing was stored, so put the dropdown back to its unchosen state.
-          select.value = '';
-        },
-      });
+  /** Drops a correction's link to its transaction, leaving the correction itself in the day. */
+  protected unpair(correction: DayCorrection): void {
+    this.change(
+      this.dailyBalanceService.unpairCorrection(this.key(), correction.id),
+      correction.id,
+      'unpair',
+    );
+  }
+
+  /**
+   * Runs one pairing change. The answer replaces that one correction in place rather than
+   * triggering a reload: the rest of the day is unchanged, and the stored row is what comes back.
+   */
+  private change(
+    request: Observable<DayCorrection>,
+    correctionId: number,
+    kind: 'pair' | 'unpair',
+    revert?: () => void,
+  ): void {
+    this.pairing.set(correctionId);
+    this.pairError.set(null);
+
+    this.pairRequest = request.subscribe({
+      next: (stored) => {
+        this.pairing.set(null);
+        this.details.update((details) =>
+          details
+            ? {
+                ...details,
+                corrections: details.corrections.map((row) => (row.id === stored.id ? stored : row)),
+              }
+            : details,
+        );
+      },
+      error: () => {
+        this.pairing.set(null);
+        this.pairError.set(kind);
+        revert?.();
+      },
+    });
   }
 
   private load(key: string, hasBalance: boolean): void {
@@ -169,7 +212,7 @@ export class DayDetailsPanelComponent {
     // Likewise a pairing still in flight, whose answer would land in the newly opened day.
     this.pairRequest?.unsubscribe();
     this.pairing.set(null);
-    this.pairFailed.set(false);
+    this.pairError.set(null);
     this.details.set(null);
     this.loadFailed.set(false);
 

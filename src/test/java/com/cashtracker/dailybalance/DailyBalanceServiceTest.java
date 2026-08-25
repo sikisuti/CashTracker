@@ -10,6 +10,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.cashtracker.category.Category;
 import com.cashtracker.correction.Correction;
+import com.cashtracker.correction.CorrectionDto;
 import com.cashtracker.correction.CorrectionRepository;
 import com.cashtracker.transaction.Transaction;
 import com.cashtracker.transaction.TransactionRepository;
@@ -194,6 +195,44 @@ class DailyBalanceServiceTest {
         when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
 
         assertThatIllegalArgumentException().isThrownBy(() -> service.pairCorrection(DATE, 3L, 7L));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void clearsThePairingButLeavesTheCorrectionItself() {
+        DailyBalance day = storedDay(false);
+        Correction correction = new Correction(day, new Category("Elelmiszer"), "keszpenz", -500, false,
+                transactionOf(day));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CorrectionDto unpaired = service.unpairCorrection(DATE, 3L).orElseThrow();
+
+        assertThat(unpaired.pairedTransactionId()).isNull();
+        assertThat(unpaired.amount()).isEqualTo(-500);
+        assertThat(correction.getPairedTransaction()).isNull();
+    }
+
+    @Test
+    void unpairsNothingWhenTheCorrectionBelongsToAnotherDay() {
+        DailyBalance day = storedDay(false);
+        DailyBalance otherDay = new DailyBalance(DATE.minusDays(1), 100, false, false, false);
+        ReflectionTestUtils.setField(otherDay, "id", 43L);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(
+                new Correction(otherDay, new Category("Elelmiszer"), "keszpenz", -500, false, null)));
+
+        assertThat(service.unpairCorrection(DATE, 3L)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Symmetric with pairing: undoing one on a settled day could not be redone. */
+    @Test
+    void rejectsUnpairingOnAReviewedDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.unpairCorrection(DATE, 3L));
         verify(correctionRepository, never()).save(any());
     }
 }

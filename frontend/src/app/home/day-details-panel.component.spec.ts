@@ -380,6 +380,133 @@ describe('DayDetailsPanelComponent', () => {
       expect(textOf(fixture, '.corrections tbody .flag.predicted')).toBe('párosított');
     });
 
+    const unpairButtons = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('.corrections .unpair'),
+    ];
+
+    /** Transaction 7 is spoken for by correction 4; transaction 9 is not. */
+    const fadedOwners = (fixture: ComponentFixture<DayDetailsPanelComponent>): string[] =>
+      [...fixture.nativeElement.querySelectorAll('.transactions tbody tr.recategorised')].map(
+        (row: Element) => row.querySelector('.owner')!.textContent!.trim(),
+      );
+
+    it('should fade the transactions a correction already re-categorises', () => {
+      const fixture = render(openDay());
+
+      expect(fadedOwners(fixture)).toEqual(['Bolt']);
+    });
+
+    it('should fade the transaction as soon as it is paired', () => {
+      const fixture = render(openDay());
+
+      const select = selects(fixture)[0];
+      select.value = '9';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      httpMock.expectOne(`/api/daily-balances/${key}/corrections/3`).flush(correction(3, 9));
+      fixture.detectChanges();
+
+      expect(fadedOwners(fixture)).toEqual(['Bolt', 'Benzinkút']);
+    });
+
+    it('should un-fade the transaction when its correction is unpaired', () => {
+      const fixture = render(openDay());
+
+      unpairButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/4/paired-transaction`)
+        .flush(correction(4, null));
+      fixture.detectChanges();
+
+      expect(fadedOwners(fixture)).toEqual([]);
+    });
+
+    it('should offer the unpair button on the paired correction only', () => {
+      const fixture = render(openDay());
+
+      const rows = fixture.nativeElement.querySelectorAll(
+        '.corrections tbody tr:not(.group-heading)',
+      );
+      expect(rows[0].querySelector('.unpair')).toBeNull();
+      expect(rows[1].querySelector('.unpair')).not.toBeNull();
+      expect(rows[1].querySelector('.unpair svg')).not.toBeNull();
+    });
+
+    /** Reachable without sight of the icon, and named for the row it belongs to. */
+    it('should label the unpair button in Hungarian', () => {
+      const fixture = render(openDay());
+
+      expect(unpairButtons(fixture)[0].getAttribute('aria-label')).toBe(
+        'Párosítás megszüntetése – korrekció 4',
+      );
+    });
+
+    /** Symmetric with pairing: a settled day offers neither control. */
+    it('should offer no unpair button on a reviewed day', () => {
+      const fixture = render(
+        openDay({
+          balance: {
+            date: key,
+            balance: 4818549,
+            balanceSetManually: false,
+            predicted: false,
+            reviewed: true,
+          },
+        }),
+      );
+
+      expect(unpairButtons(fixture)).toHaveLength(0);
+    });
+
+    /** A day with no transactions still shows the button: the link can be dropped either way. */
+    it('should still offer the unpair button when the day has no transactions', () => {
+      const fixture = render(openDay({ transactions: [] }));
+
+      expect(selects(fixture)).toHaveLength(0);
+      expect(unpairButtons(fixture)).toHaveLength(1);
+    });
+
+    it('should drop the link and give the correction its dropdown back', () => {
+      const fixture = render(openDay());
+
+      unpairButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(
+        `/api/daily-balances/${key}/corrections/4/paired-transaction`,
+      );
+      expect(request.request.method).toBe('DELETE');
+
+      request.flush(correction(4, null));
+      fixture.detectChanges();
+
+      // Unpaired now: highlighted again, offered a dropdown, and no longer naming a transaction.
+      expect(unpairButtons(fixture)).toHaveLength(0);
+      expect(selects(fixture)).toHaveLength(2);
+      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(2);
+      expect(fixture.nativeElement.querySelector('.corrections .paired')).toBeNull();
+    });
+
+    it('should report a failed unpairing in its own Hungarian wording', () => {
+      const fixture = render(openDay());
+
+      unpairButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/4/paired-transaction`)
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.pair-error')).toBe('A párosítás megszüntetése nem sikerült.');
+      // The row is untouched, so it still names its transaction and can be tried again.
+      expect(unpairButtons(fixture)).toHaveLength(1);
+      expect(fixture.nativeElement.querySelector('.corrections .paired')).not.toBeNull();
+    });
+
     it('should leave the day alone when nothing is chosen', () => {
       const fixture = render(openDay());
 

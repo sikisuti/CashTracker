@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -151,6 +152,35 @@ class DailyBalanceControllerTest {
         mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
                         .contentType(APPLICATION_JSON)
                         .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void unpairsACorrection() throws Exception {
+        when(service.unpairCorrection(DATE, 3L))
+                .thenReturn(Optional.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, null)));
+
+        mockMvc.perform(delete("/api/daily-balances/2026-08-19/corrections/3/paired-transaction"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pairedTransactionId").doesNotExist())
+                .andExpect(jsonPath("$.amount").value(-500));
+
+        verify(service).unpairCorrection(DATE, 3L);
+    }
+
+    @Test
+    void reportsNotFoundWhenUnpairingACorrectionThatIsNotThere() throws Exception {
+        when(service.unpairCorrection(DATE, 3L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(delete("/api/daily-balances/2026-08-19/corrections/3/paired-transaction"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void reportsBadRequestWhenUnpairingOnAReviewedDay() throws Exception {
+        when(service.unpairCorrection(DATE, 3L)).thenThrow(new IllegalArgumentException("reviewed"));
+
+        mockMvc.perform(delete("/api/daily-balances/2026-08-19/corrections/3/paired-transaction"))
                 .andExpect(status().isBadRequest());
     }
 

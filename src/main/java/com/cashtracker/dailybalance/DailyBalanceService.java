@@ -93,4 +93,29 @@ public class DailyBalanceService {
         paired.setPairedTransaction(transaction);
         return Optional.of(CorrectionDto.from(correctionRepository.save(paired)));
     }
+
+    /**
+     * Drops a correction's link to its transaction, leaving the correction itself alone. Empty on
+     * the same terms as pairing, and refused on a reviewed day for the same reason -- undoing a
+     * pairing there could not be redone.
+     */
+    @Transactional
+    public Optional<CorrectionDto> unpairCorrection(LocalDate date, long correctionId) {
+        Optional<DailyBalance> day = repository.findByDate(date);
+        if (day.isEmpty()) {
+            return Optional.empty();
+        }
+
+        DailyBalance balance = day.get();
+        if (balance.isReviewed()) {
+            throw new IllegalArgumentException("day " + date + " is already reviewed");
+        }
+
+        return correctionRepository.findById(correctionId)
+                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
+                .map(correction -> {
+                    correction.setPairedTransaction(null);
+                    return CorrectionDto.from(correctionRepository.save(correction));
+                });
+    }
 }

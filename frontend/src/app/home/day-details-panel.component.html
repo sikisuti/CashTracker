@@ -38,8 +38,14 @@
 
       <section class="rows">
         <h3>Korrekciók</h3>
-        @if (pairFailed()) {
-          <p class="status error pair-error">A párosítás mentése nem sikerült.</p>
+        @if (pairError(); as failure) {
+          <p class="status error pair-error">
+            {{
+              failure === 'pair'
+                ? 'A párosítás mentése nem sikerült.'
+                : 'A párosítás megszüntetése nem sikerült.'
+            }}
+          </p>
         }
         @if (detail.corrections.length) {
           <!-- One tbody per category: the heading names it, so the rows below no longer repeat it. -->
@@ -77,15 +83,46 @@
                         </span>
                       }
 
-                      @if (pairedWith(correction); as paired) {
-                        <!-- Names the transaction this correction re-categorises. -->
-                        <span class="paired" [title]="transactionLabel(paired)">
-                          {{ transactionLabel(paired) }}
-                        </span>
-                      } @else if (correction.pairedTransactionId) {
-                        <!-- Paired with a transaction the day does not hold, so it cannot be named. -->
-                        <span class="flags">
-                          <span class="flag predicted">párosított</span>
+                      @if (correction.pairedTransactionId) {
+                        <span class="pairing">
+                          @if (pairedWith(correction); as paired) {
+                            <!-- Names the transaction this correction re-categorises. -->
+                            <span class="paired" [title]="transactionLabel(paired)">
+                              {{ transactionLabel(paired) }}
+                            </span>
+                          } @else {
+                            <!-- Paired outside the day's own rows, so it cannot be named here. -->
+                            <span class="flags">
+                              <span class="flag predicted">párosított</span>
+                            </span>
+                          }
+
+                          @if (dayOpen()) {
+                            <button
+                              type="button"
+                              class="unpair"
+                              [disabled]="pairing() === correction.id"
+                              [attr.aria-label]="'Párosítás megszüntetése – ' + correction.comment"
+                              title="Párosítás megszüntetése"
+                              (click)="unpair(correction)"
+                            >
+                              <!-- A chain in two halves: the link this button breaks. -->
+                              <svg
+                                class="icon"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M9.5 7H7a5 5 0 0 0 0 10h2.5" />
+                                <path d="M14.5 7H17a5 5 0 0 1 0 10h-2.5" />
+                                <path d="M12 4.5v2" />
+                                <path d="M12 17.5v2" />
+                              </svg>
+                            </button>
+                          }
                         </span>
                       }
 
@@ -144,7 +181,7 @@
                 </tr>
 
                 @for (transaction of group.rows; track transaction.id) {
-                  <tr>
+                  <tr [class.recategorised]="isRecategorised(transaction)">
                     <td class="what" [title]="transaction.owner || transaction.type">
                       <span class="owner">{{ transaction.owner || transaction.type }}</span>
                     </td>

@@ -3,6 +3,7 @@ package com.cashtracker.dailybalance;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -73,6 +74,18 @@ public class DailyBalanceController {
         }
 
         return ResponseEntity.of(service.pairCorrection(date, correctionId, request.pairedTransactionId()));
+    }
+
+    /**
+     * Drops a correction's link to its transaction; 404 if the day or the correction is not there,
+     * 400 if the day is already reviewed. Addressed as the pairing itself rather than as another
+     * PATCH of the correction, so that clearing it needs no "really null" flag in a body.
+     */
+    @DeleteMapping("/{date}/corrections/{correctionId}/paired-transaction")
+    public ResponseEntity<CorrectionDto> unpairCorrection(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable long correctionId) {
+        return ResponseEntity.of(service.unpairCorrection(date, correctionId));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

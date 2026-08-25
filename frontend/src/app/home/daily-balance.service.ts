@@ -38,4 +38,11 @@ export class DailyBalanceService {
       pairedTransactionId: transactionId,
     });
   }
+
+  /** Drops a correction's link to its transaction, returning the correction as it was stored. */
+  unpairCorrection(date: string, correctionId: number): Observable<DayCorrection> {
+    return this.http.delete<DayCorrection>(
+      `${this.baseUrl}/${date}/corrections/${correctionId}/paired-transaction`,
+    );
+  }
 }
