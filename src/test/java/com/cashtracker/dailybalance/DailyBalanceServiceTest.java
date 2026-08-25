@@ -6,6 +6,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.cashtracker.category.Category;
 import com.cashtracker.correction.Correction;
@@ -123,5 +124,76 @@ class DailyBalanceServiceTest {
 
         assertThat(service.setReviewed(DATE, true)).isEmpty();
         verify(repository, never()).save(any());
+    }
+
+    /** The entities are unsaved, so their ids are null -- give the day one the filters can match. */
+    private static DailyBalance storedDay(boolean reviewed) {
+        DailyBalance day = new DailyBalance(DATE, 4818549, false, false, reviewed);
+        ReflectionTestUtils.setField(day, "id", 42L);
+        return day;
+    }
+
+    private static Transaction transactionOf(DailyBalance day) {
+        return new Transaction(day, "kartyas vasarlas", LocalDateTime.of(2026, 8, 19, 10, 30),
+                -3200, "1234", "Bolt", "kenyer", new Category("Elelmiszer"));
+    }
+
+    @Test
+    void pairsTheCorrectionWithTheChosenTransaction() {
+        DailyBalance day = storedDay(false);
+        Correction correction = new Correction(day, new Category("Elelmiszer"), "keszpenz", -500, false, null);
+        Transaction transaction = transactionOf(day);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transaction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.pairCorrection(DATE, 3L, 7L)).isPresent();
+        assertThat(correction.getPairedTransaction()).isSameAs(transaction);
+    }
+
+    @Test
+    void pairsNothingWhenTheDayHasNoStoredBalance() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.empty());
+
+        assertThat(service.pairCorrection(DATE, 3L, 7L)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void pairsNothingWhenTheCorrectionBelongsToAnotherDay() {
+        DailyBalance day = storedDay(false);
+        DailyBalance otherDay = new DailyBalance(DATE.minusDays(1), 100, false, false, false);
+        ReflectionTestUtils.setField(otherDay, "id", 43L);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(
+                new Correction(otherDay, new Category("Elelmiszer"), "keszpenz", -500, false, null)));
+
+        assertThat(service.pairCorrection(DATE, 3L, 7L)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Pairing across days would attribute one day's spending to another's correction. */
+    @Test
+    void rejectsATransactionFromAnotherDay() {
+        DailyBalance day = storedDay(false);
+        DailyBalance otherDay = new DailyBalance(DATE.minusDays(1), 100, false, false, false);
+        ReflectionTestUtils.setField(otherDay, "id", 43L);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(
+                new Correction(day, new Category("Elelmiszer"), "keszpenz", -500, false, null)));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(otherDay)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.pairCorrection(DATE, 3L, 7L));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** A reviewed day is settled -- its pairings are not up for editing any more. */
+    @Test
+    void rejectsPairingOnAReviewedDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.pairCorrection(DATE, 3L, 7L));
+        verify(correctionRepository, never()).save(any());
     }
 }

@@ -107,15 +107,42 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
+    // The category names the group heading rather than a column of its own.
+    expect(textOf(fixture, '.transactions .group-heading th')).toBe('Élelmiszer');
+
+    // One line per row: the comment is a column of its own, not a second line under the name.
     const cells = fixture.nativeElement.querySelectorAll('.transactions tbody td');
-    expect(cells[0].textContent.trim()).toBe('10:30');
-    expect(cells[1].textContent).toContain('Bolt');
-    expect(cells[1].textContent).toContain('kenyér');
-    expect(cells[2].textContent.trim()).toBe('Élelmiszer');
-    expect(cells[3].textContent.trim()).toBe(`-3${NBSP}200${NBSP}Ft`);
+    expect(cells[0].textContent.trim()).toBe('Bolt');
+    expect(cells[1].textContent.trim()).toBe('kenyér');
+    expect(cells[2].textContent.trim()).toBe(`-3${NBSP}200${NBSP}Ft`);
   });
 
-  it('should mark an uncategorised transaction and one without a timestamp', () => {
+  /** The columns are too narrow for a long comment, so the whole string hangs off the title. */
+  it('should keep the full comment on the title of its cell', () => {
+    const fixture = render(
+      details({
+        transactions: [
+          {
+            id: 7,
+            date: key,
+            type: 'kártyás vásárlás',
+            transactionDateTime: '2026-08-19T10:30:00',
+            amount: -3200,
+            accountNumber: '1234',
+            owner: 'Bolt',
+            comment: 'ALDI 32.SZ.2026.08.15 6207387929 ALDI 32.SZ. -ÉRINTŐ',
+            category: 'Élelmiszer',
+          },
+        ],
+      }),
+    );
+
+    const note = fixture.nativeElement.querySelector('.transactions tbody .note');
+    expect(note.getAttribute('title')).toBe('ALDI 32.SZ.2026.08.15 6207387929 ALDI 32.SZ. -ÉRINTŐ');
+  });
+
+  /** With no owner the bank's own wording stands in, so the row is never left blank. */
+  it('should fall back to the type of an uncategorised transaction without an owner', () => {
     const fixture = render(
       details({
         transactions: [
@@ -134,9 +161,49 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
-    expect(textOf(fixture, '.transactions tbody .time')).toBe('—');
     expect(textOf(fixture, '.transactions tbody .what')).toBe('átutalás');
     expect(textOf(fixture, '.transactions tbody .uncategorised')).toBe('nincs kategória');
+  });
+
+  /** Grouped, not merged: two shopping trips stay two rows under one heading. */
+  it('should group the transactions by category without dropping any row', () => {
+    const transaction = (id: number, category: string | null, amount: number) => ({
+      id,
+      date: key,
+      type: 'kártyás vásárlás',
+      transactionDateTime: null,
+      amount,
+      accountNumber: '',
+      owner: `Bolt ${id}`,
+      comment: '',
+      category,
+    });
+
+    const fixture = render(
+      details({
+        transactions: [
+          transaction(1, 'Lakás', -50000),
+          transaction(2, null, -700),
+          transaction(3, 'Élelmiszer', -3200),
+          transaction(4, 'Élelmiszer', -1800),
+        ],
+      }),
+    );
+
+    const headings = fixture.nativeElement.querySelectorAll('.transactions .group-heading th');
+    expect([...headings].map((heading: Element) => heading.textContent!.trim())).toEqual([
+      'Élelmiszer',
+      'Lakás',
+      'nincs kategória',
+    ]);
+
+    const owners = fixture.nativeElement.querySelectorAll('.transactions .owner');
+    expect([...owners].map((owner: Element) => owner.textContent!.trim())).toEqual([
+      'Bolt 3',
+      'Bolt 4',
+      'Bolt 1',
+      'Bolt 2',
+    ]);
   });
 
   it('should list the corrections of the day', () => {
@@ -155,15 +222,192 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
+    expect(textOf(fixture, '.corrections .group-heading th')).toBe('Élelmiszer');
+
     const cells = fixture.nativeElement.querySelectorAll('.corrections tbody td');
-    expect(cells[0].textContent.trim()).toBe('Élelmiszer');
-    expect(cells[1].textContent).toContain('készpénz');
+    expect(cells[0].textContent.trim()).toBe('készpénz');
     expect(cells[2].textContent.trim()).toBe(`-500${NBSP}Ft`);
-    const flags = fixture.nativeElement.querySelectorAll('.corrections .flag');
+
+    // The badges are the row's own column, so the comment cell holds nothing but the comment.
+    const flags = fixture.nativeElement.querySelectorAll('.corrections tbody .marks .flag');
     expect([...flags].map((flag: Element) => flag.textContent!.trim())).toEqual([
       'csak átsorolás',
       'párosított',
     ]);
+  });
+
+  /** A correction standing on its own is the one to look at, so it is picked out of the list. */
+  it('should mark only the unpaired corrections', () => {
+    const correction = (id: number, pairedTransactionId: number | null) => ({
+      id,
+      category: 'Élelmiszer',
+      comment: `korrekció ${id}`,
+      amount: -500,
+      onlyMove: false,
+      pairedTransactionId,
+    });
+
+    const fixture = render(
+      details({ corrections: [correction(1, 7), correction(2, null), correction(3, 9)] }),
+    );
+
+    const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr:not(.group-heading)');
+    expect([...rows].map((row: Element) => row.classList.contains('unpaired'))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  describe('pairing an unpaired correction', () => {
+    const correction = (id: number, pairedTransactionId: number | null = null) => ({
+      id,
+      category: 'Élelmiszer',
+      comment: `korrekció ${id}`,
+      amount: -500,
+      onlyMove: false,
+      pairedTransactionId,
+    });
+
+    const transaction = (id: number, owner: string) => ({
+      id,
+      date: key,
+      type: 'kártyás vásárlás',
+      transactionDateTime: '2026-08-19T10:30:00',
+      amount: -3200,
+      accountNumber: '',
+      owner,
+      comment: '',
+      category: 'Élelmiszer',
+    });
+
+    const openDay = (overrides: Partial<DayDetails> = {}) =>
+      details({
+        balance: { date: key, balance: 4818549, balanceSetManually: false, predicted: false, reviewed: false },
+        transactions: [transaction(7, 'Bolt'), transaction(9, 'Benzinkút')],
+        corrections: [correction(3), correction(4, 7)],
+        ...overrides,
+      });
+
+    const selects = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLSelectElement[] => [
+      ...fixture.nativeElement.querySelectorAll('.corrections .pair'),
+    ];
+
+    it('should offer the dropdown on the unpaired correction only', () => {
+      const fixture = render(openDay());
+
+      const rows = fixture.nativeElement.querySelectorAll(
+        '.corrections tbody tr:not(.group-heading)',
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows[0].querySelector('.pair')).not.toBeNull();
+      expect(rows[1].querySelector('.pair')).toBeNull();
+    });
+
+    it('should list the transactions of the day under a Hungarian placeholder', () => {
+      const fixture = render(openDay());
+
+      const options = [...selects(fixture)[0].options].map((option) => option.textContent!.trim());
+      expect(options[0]).toBe('Párosítás…');
+      expect(options[1]).toContain('Bolt');
+      expect(options[1]).not.toContain('10:30');
+      expect(options[2]).toContain('Benzinkút');
+      expect([...selects(fixture)[0].options].map((option) => option.value)).toEqual(['', '7', '9']);
+    });
+
+    /** A reviewed day is settled -- its pairings are not up for editing. */
+    it('should offer no dropdown on a reviewed day', () => {
+      const fixture = render(
+        openDay({
+          balance: {
+            date: key,
+            balance: 4818549,
+            balanceSetManually: false,
+            predicted: false,
+            reviewed: true,
+          },
+        }),
+      );
+
+      expect(selects(fixture)).toHaveLength(0);
+    });
+
+    /** Predicted days carry corrections but no transactions, so there is nothing to pair to. */
+    it('should offer no dropdown when the day has no transactions', () => {
+      const fixture = render(openDay({ transactions: [] }));
+
+      expect(selects(fixture)).toHaveLength(0);
+    });
+
+    it('should pair the correction with the chosen transaction', () => {
+      const fixture = render(openDay());
+
+      const select = selects(fixture)[0];
+      select.value = '9';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(`/api/daily-balances/${key}/corrections/3`);
+      expect(request.request.method).toBe('PATCH');
+      expect(request.request.body).toEqual({ pairedTransactionId: 9 });
+
+      request.flush(correction(3, 9));
+      fixture.detectChanges();
+
+      // Paired now: the row loses its highlight and its dropdown, and names the transaction.
+      expect(selects(fixture)).toHaveLength(0);
+      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(0);
+      expect(textOf(fixture, '.corrections tbody .paired')).toBe(`Benzinkút · -3${NBSP}200${NBSP}Ft`);
+    });
+
+    /** The dropdown and the row it produces must describe the same transaction the same way. */
+    it('should name the paired transaction the way its dropdown option did', () => {
+      const fixture = render(openDay());
+
+      const chosen = [...selects(fixture)[0].options].find((option) => option.value === '7')!;
+      const summaries = [...fixture.nativeElement.querySelectorAll('.corrections .paired')];
+
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0].textContent!.trim()).toBe(chosen.textContent!.trim());
+      expect(summaries[0].textContent!.trim()).toBe(`Bolt · -3${NBSP}200${NBSP}Ft`);
+    });
+
+    /** Legacy rows can point at a transaction the day does not hold; the flag still says so. */
+    it('should fall back to the flag when the paired transaction is not the day\'s', () => {
+      const fixture = render(openDay({ corrections: [correction(4, 999)] }));
+
+      expect(fixture.nativeElement.querySelector('.corrections .paired')).toBeNull();
+      expect(textOf(fixture, '.corrections tbody .flag.predicted')).toBe('párosított');
+    });
+
+    it('should leave the day alone when nothing is chosen', () => {
+      const fixture = render(openDay());
+
+      const select = selects(fixture)[0];
+      select.value = '';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      httpMock.expectNone(`/api/daily-balances/${key}/corrections/3`);
+    });
+
+    it('should report a failed pairing in Hungarian and keep the dropdown', () => {
+      const fixture = render(openDay());
+
+      const select = selects(fixture)[0];
+      select.value = '7';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/3`)
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.pair-error')).toBe('A párosítás mentése nem sikerült.');
+      expect(selects(fixture)).toHaveLength(1);
+      expect(selects(fixture)[0].value).toBe('');
+    });
   });
 
   it('should say in Hungarian when the day holds no transactions or corrections', () => {
@@ -171,8 +415,18 @@ describe('DayDetailsPanelComponent', () => {
 
     const empty = fixture.nativeElement.querySelectorAll('.rows .status');
     expect([...empty].map((status: Element) => status.textContent!.trim())).toEqual([
-      'Nincs tranzakció ezen a napon.',
       'Nincs korrekció ezen a napon.',
+      'Nincs tranzakció ezen a napon.',
+    ]);
+  });
+
+  it('should put the corrections above the transactions', () => {
+    const fixture = render(details());
+
+    const headings = fixture.nativeElement.querySelectorAll('.rows h3');
+    expect([...headings].map((heading: Element) => heading.textContent!.trim())).toEqual([
+      'Korrekciók',
+      'Tranzakciók',
     ]);
   });
 

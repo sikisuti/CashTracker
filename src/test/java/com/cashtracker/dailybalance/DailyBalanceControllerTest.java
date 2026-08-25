@@ -113,6 +113,48 @@ class DailyBalanceControllerTest {
     }
 
     @Test
+    void pairsACorrectionWithATransaction() throws Exception {
+        when(service.pairCorrection(DATE, 3L, 7L))
+                .thenReturn(Optional.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, 7L)));
+
+        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"pairedTransactionId\":7}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pairedTransactionId").value(7));
+
+        verify(service).pairCorrection(DATE, 3L, 7L);
+    }
+
+    @Test
+    void reportsNotFoundWhenPairingACorrectionThatIsNotThere() throws Exception {
+        when(service.pairCorrection(DATE, 3L, 7L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"pairedTransactionId\":7}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void reportsBadRequestWhenTheChosenTransactionIsNotAllowed() throws Exception {
+        when(service.pairCorrection(DATE, 3L, 7L)).thenThrow(new IllegalArgumentException("other day"));
+
+        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"pairedTransactionId\":7}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsAPairingWithoutATransactionIdAsBadRequest() throws Exception {
+        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsAPatchWithoutTheReviewedFlagAsBadRequest() throws Exception {
         mockMvc.perform(patch("/api/daily-balances/2026-08-19")
                         .contentType(APPLICATION_JSON)

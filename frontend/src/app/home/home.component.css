@@ -1,6 +1,5 @@
 :host {
   display: block;
-  max-width: 76rem;
 }
 
 .page-header h1 {
@@ -36,11 +35,15 @@
 
 /* Months on the left, the detail panel pinned on the right, and the connector drawn over both --
    hence the positioned container. The right column is deliberately left stretched: the sticky
-   panel slides inside it, so that column has to be as tall as the month list beside it. */
+   panel slides inside it, so that column has to be as tall as the month list beside it.
+
+   The month list is what gets capped, not the page: a day row is a handful of short fields and
+   gains nothing from more width, so every pixel past the cap goes to the detail panel, whose
+   tables (comments, categories) are the part that actually reads better wide. */
 .layout {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 24rem;
+  grid-template-columns: minmax(0, 50.5rem) minmax(24rem, 1fr);
   gap: 1.5rem;
 }
 

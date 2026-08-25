@@ -37,93 +37,134 @@
       </section>
 
       <section class="rows">
+        <h3>Korrekciók</h3>
+        @if (pairFailed()) {
+          <p class="status error pair-error">A párosítás mentése nem sikerült.</p>
+        }
+        @if (detail.corrections.length) {
+          <!-- One tbody per category: the heading names it, so the rows below no longer repeat it. -->
+          <table class="detail-table corrections">
+            <thead>
+              <tr>
+                <th scope="col" class="what">Megjegyzés</th>
+                <th scope="col" class="marks">Jelölés</th>
+                <th scope="col" class="amount">Összeg</th>
+              </tr>
+            </thead>
+            @for (group of correctionGroups(); track group.category) {
+              <tbody class="category-group">
+                <tr class="group-heading">
+                  <th scope="colgroup" colspan="3">
+                    @if (group.category; as category) {
+                      {{ category }}
+                    } @else {
+                      <span class="uncategorised">nincs kategória</span>
+                    }
+                  </th>
+                </tr>
+
+                @for (correction of group.rows; track correction.id) {
+                  <!-- Unpaired: an adjustment standing on its own rather than re-categorising a
+                       transaction, so it is the one worth a second look. -->
+                  <tr [class.unpaired]="!correction.pairedTransactionId">
+                    <td class="what" [title]="correction.comment">
+                      <span class="comment">{{ correction.comment }}</span>
+                    </td>
+                    <td class="marks">
+                      @if (correction.onlyMove) {
+                        <span class="flags">
+                          <span class="flag manual">csak átsorolás</span>
+                        </span>
+                      }
+
+                      @if (pairedWith(correction); as paired) {
+                        <!-- Names the transaction this correction re-categorises. -->
+                        <span class="paired" [title]="transactionLabel(paired)">
+                          {{ transactionLabel(paired) }}
+                        </span>
+                      } @else if (correction.pairedTransactionId) {
+                        <!-- Paired with a transaction the day does not hold, so it cannot be named. -->
+                        <span class="flags">
+                          <span class="flag predicted">párosított</span>
+                        </span>
+                      }
+
+                      <!-- Unpaired, on a day still open: offer that day's transactions to pair with. -->
+                      @if (!correction.pairedTransactionId && canPair()) {
+                        <select
+                          class="pair"
+                          [disabled]="pairing() === correction.id"
+                          [attr.aria-label]="'Párosítás tranzakcióval – ' + correction.comment"
+                          (change)="pair(correction, $event)"
+                        >
+                          <option value="">Párosítás…</option>
+                          @for (transaction of detail.transactions; track transaction.id) {
+                            <option [value]="transaction.id">{{ transactionLabel(transaction) }}</option>
+                          }
+                        </select>
+                      }
+                    </td>
+                    <td class="amount" [class.negative]="correction.amount < 0">
+                      {{
+                        correction.amount
+                          | currency: formats.currency : 'symbol' : formats.currencyDigits
+                      }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            }
+          </table>
+        } @else {
+          <p class="status">Nincs korrekció ezen a napon.</p>
+        }
+      </section>
+
+      <section class="rows">
         <h3>Tranzakciók</h3>
         @if (detail.transactions.length) {
           <table class="detail-table transactions">
             <thead>
               <tr>
-                <th scope="col">Idő</th>
-                <th scope="col">Megnevezés</th>
-                <th scope="col">Kategória</th>
+                <th scope="col" class="what">Megnevezés</th>
+                <th scope="col" class="note">Megjegyzés</th>
                 <th scope="col" class="amount">Összeg</th>
               </tr>
             </thead>
-            <tbody>
-              @for (transaction of detail.transactions; track transaction.id) {
-                <tr>
-                  <td class="time">
-                    {{
-                      transaction.transactionDateTime
-                        ? (transaction.transactionDateTime | date: 'HH:mm')
-                        : '—'
-                    }}
-                  </td>
-                  <td class="what">
-                    <span class="owner">{{ transaction.owner || transaction.type }}</span>
-                    @if (transaction.comment) {
-                      <span class="comment">{{ transaction.comment }}</span>
-                    }
-                  </td>
-                  <td class="category">
-                    @if (transaction.category) {
-                      {{ transaction.category }}
+            @for (group of transactionGroups(); track group.category) {
+              <tbody class="category-group">
+                <tr class="group-heading">
+                  <th scope="colgroup" colspan="3">
+                    @if (group.category; as category) {
+                      {{ category }}
                     } @else {
                       <span class="uncategorised">nincs kategória</span>
                     }
-                  </td>
-                  <td class="amount" [class.negative]="transaction.amount < 0">
-                    {{
-                      transaction.amount
-                        | currency: formats.currency : 'symbol' : formats.currencyDigits
-                    }}
-                  </td>
+                  </th>
                 </tr>
-              }
-            </tbody>
+
+                @for (transaction of group.rows; track transaction.id) {
+                  <tr>
+                    <td class="what" [title]="transaction.owner || transaction.type">
+                      <span class="owner">{{ transaction.owner || transaction.type }}</span>
+                    </td>
+                    <!-- Clipped to the column, so the full comment lives in the title. -->
+                    <td class="note" [title]="transaction.comment">
+                      <span class="comment">{{ transaction.comment }}</span>
+                    </td>
+                    <td class="amount" [class.negative]="transaction.amount < 0">
+                      {{
+                        transaction.amount
+                          | currency: formats.currency : 'symbol' : formats.currencyDigits
+                      }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            }
           </table>
         } @else {
           <p class="status">Nincs tranzakció ezen a napon.</p>
-        }
-      </section>
-
-      <section class="rows">
-        <h3>Korrekciók</h3>
-        @if (detail.corrections.length) {
-          <table class="detail-table corrections">
-            <thead>
-              <tr>
-                <th scope="col">Kategória</th>
-                <th scope="col">Megjegyzés</th>
-                <th scope="col" class="amount">Összeg</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (correction of detail.corrections; track correction.id) {
-                <tr>
-                  <td class="category">{{ correction.category }}</td>
-                  <td class="what">
-                    <span class="comment">{{ correction.comment }}</span>
-                    <span class="flags">
-                      @if (correction.onlyMove) {
-                        <span class="flag manual">csak átsorolás</span>
-                      }
-                      @if (correction.pairedTransactionId) {
-                        <span class="flag predicted">párosított</span>
-                      }
-                    </span>
-                  </td>
-                  <td class="amount" [class.negative]="correction.amount < 0">
-                    {{
-                      correction.amount
-                        | currency: formats.currency : 'symbol' : formats.currencyDigits
-                    }}
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        } @else {
-          <p class="status">Nincs korrekció ezen a napon.</p>
         }
       </section>
     }

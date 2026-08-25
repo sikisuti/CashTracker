@@ -11,7 +11,8 @@ import {
 } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
-import { DayDetails } from './daily-balance.model';
+import { groupByCategory } from './category-group.util';
+import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayEntry } from './month.model';
 
@@ -24,6 +25,7 @@ import { DayEntry } from './month.model';
 @Component({
   selector: 'app-day-details-panel',
   imports: [CurrencyPipe, DatePipe],
+  providers: [CurrencyPipe],
   templateUrl: './day-details-panel.component.html',
   styleUrl: './day-details-panel.component.css',
 })
@@ -34,10 +36,38 @@ export class DayDetailsPanelComponent {
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
+  /** Formats amounts outside the template, so a label built in code reads like the ones in it. */
+  private readonly currency = inject(CurrencyPipe);
 
   protected readonly details = signal<DayDetails | null>(null);
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
+
+  /** Both lists are shown grouped by category, with every row still on show under its heading. */
+  protected readonly transactionGroups = computed(() =>
+    groupByCategory(this.details()?.transactions ?? [], (transaction) => transaction.category),
+  );
+  protected readonly correctionGroups = computed(() =>
+    groupByCategory(this.details()?.corrections ?? [], (correction) => correction.category),
+  );
+
+  /**
+   * Whether an unpaired correction can be paired up from here. A reviewed day is settled, and a
+   * day with no transactions -- a predicted one, typically -- has nothing to offer in the list.
+   */
+  protected readonly canPair = computed(() => {
+    const details = this.details();
+    return !!details && !details.balance.reviewed && details.transactions.length > 0;
+  });
+
+  /** The correction whose pairing is in flight, so its dropdown can be held disabled. */
+  protected readonly pairing = signal<number | null>(null);
+  protected readonly pairFailed = signal(false);
+
+  /** The day's transactions by id, for naming the one a paired correction points at. */
+  private readonly transactionsById = computed(
+    () => new Map(this.details()?.transactions.map((row) => [row.id, row]) ?? []),
+  );
 
   private readonly key = computed(() => this.day().key);
   private readonly hasBalance = computed(() => !!this.day().balance);
@@ -45,6 +75,7 @@ export class DayDetailsPanelComponent {
   private readonly retries = signal(0);
 
   private pending: Subscription | null = null;
+  private pairRequest: Subscription | null = null;
 
   constructor() {
     effect(() => {
@@ -52,7 +83,10 @@ export class DayDetailsPanelComponent {
       this.load(this.key(), this.hasBalance());
     });
 
-    inject(DestroyRef).onDestroy(() => this.pending?.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.pending?.unsubscribe();
+      this.pairRequest?.unsubscribe();
+    });
   }
 
   protected retry(): void {
@@ -63,9 +97,79 @@ export class DayDetailsPanelComponent {
     this.closed.emit();
   }
 
+  /**
+   * The transaction a correction re-categorises, or undefined when it is unpaired -- or paired
+   * with one that is not among the day's own, which the stored data has no way to show here.
+   */
+  protected pairedWith(correction: DayCorrection): DayTransaction | undefined {
+    return correction.pairedTransactionId
+      ? this.transactionsById().get(correction.pairedTransactionId)
+      : undefined;
+  }
+
+  /**
+   * How a transaction is named in one line, e.g. "Bolt · -3 200 Ft". Shared by the pairing
+   * dropdown and the paired row it produces, so the two cannot describe the same row differently.
+   */
+  protected transactionLabel(transaction: DayTransaction): string {
+    const amount = this.currency.transform(
+      transaction.amount,
+      FORMATS.currency,
+      'symbol',
+      FORMATS.currencyDigits,
+    );
+
+    return `${transaction.owner || transaction.type} · ${amount}`;
+  }
+
+  /**
+   * Pairs a correction with the transaction picked from its dropdown. The answer replaces that one
+   * correction in place rather than triggering a reload: the rest of the day is unchanged, and the
+   * stored row is what comes back.
+   */
+  protected pair(correction: DayCorrection, event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const transactionId = Number(select.value);
+
+    if (!transactionId) {
+      return;
+    }
+
+    this.pairing.set(correction.id);
+    this.pairFailed.set(false);
+
+    this.pairRequest = this.dailyBalanceService
+      .pairCorrection(this.key(), correction.id, transactionId)
+      .subscribe({
+        next: (paired) => {
+          this.pairing.set(null);
+          this.details.update((details) =>
+            details
+              ? {
+                  ...details,
+                  corrections: details.corrections.map((row) =>
+                    row.id === paired.id ? paired : row,
+                  ),
+                }
+              : details,
+          );
+        },
+        error: () => {
+          this.pairing.set(null);
+          this.pairFailed.set(true);
+          // Nothing was stored, so put the dropdown back to its unchosen state.
+          select.value = '';
+        },
+      });
+  }
+
   private load(key: string, hasBalance: boolean): void {
     // A quick run of clicks down the list would otherwise let an earlier day's answer land last.
     this.pending?.unsubscribe();
+    // Likewise a pairing still in flight, whose answer would land in the newly opened day.
+    this.pairRequest?.unsubscribe();
+    this.pairing.set(null);
+    this.pairFailed.set(false);
     this.details.set(null);
     this.loadFailed.set(false);
 

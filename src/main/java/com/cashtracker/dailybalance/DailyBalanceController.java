@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.cashtracker.correction.CorrectionDto;
+
 import java.time.LocalDate;
 import java.util.List;
 
@@ -54,6 +56,23 @@ public class DailyBalanceController {
         }
 
         return ResponseEntity.of(service.setReviewed(date, request.reviewed()));
+    }
+
+    /**
+     * Pairs one of the day's corrections with one of its transactions; 404 if the day or the
+     * correction is not there, 400 if the transaction is not the same day's or the day is already
+     * reviewed.
+     */
+    @PatchMapping("/{date}/corrections/{correctionId}")
+    public ResponseEntity<CorrectionDto> pairCorrection(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable long correctionId,
+            @RequestBody CorrectionPairRequest request) {
+        if (request.pairedTransactionId() == null) {
+            throw new IllegalArgumentException("'pairedTransactionId' is required");
+        }
+
+        return ResponseEntity.of(service.pairCorrection(date, correctionId, request.pairedTransactionId()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

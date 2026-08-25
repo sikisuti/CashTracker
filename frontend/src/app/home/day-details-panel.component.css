@@ -145,9 +145,14 @@
   color: var(--text-muted);
 }
 
+/* Fixed layout: the columns are sized by the rules below rather than by the longest bank comment
+   in them. That is what lets an over-long comment be cut off at its column instead of widening it
+   -- with the automatic layout a nowrap cell just pushes the table out. Only the first row's
+   cells count, so the widths sit on the `thead` cells and their `td` twins inherit them. */
 .detail-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .detail-table th {
@@ -159,29 +164,50 @@
   text-align: left;
 }
 
+/* No rule between the rows: the category headings already break the list into blocks, so lines
+   between every row on top of that is more grid than the handful of rows needs. */
 .detail-table td {
   padding: 0.375rem 0.25rem;
-  border-bottom: 1px solid var(--border);
   vertical-align: top;
   font-size: 0.875rem;
 }
 
-.detail-table tr:last-child td {
-  border-bottom: 0;
+/* A correction with no transaction behind it -- money that moved on its own, so it is flagged for
+   a second look. Tinted on the cells, which is where the padding is, so the band covers the row
+   edge to edge. */
+.corrections .unpaired td {
+  background-color: var(--warning-soft);
 }
 
-.detail-table .time {
-  width: 3rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+/* The category heading each group of rows sits under. Set in the body's own colour rather than
+   the muted grey of the column headers above: it names the money below it, so it reads as part of
+   the list rather than as a second header row. */
+.detail-table .group-heading th {
+  padding: 0.625rem 0.25rem 0.25rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
 }
 
-/* Bank comments are long, unbroken strings, and the panel is narrow -- wrap them anywhere. */
-.detail-table .what {
-  overflow-wrap: anywhere;
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
+/* The first group follows the column headers directly -- no gap needed above it. */
+.detail-table .category-group:first-of-type .group-heading th {
+  padding-top: 0.375rem;
+}
+
+.detail-table .group-heading .uncategorised {
+  font-weight: 500;
+}
+
+/* One row, one line. Bank comments are long, unbroken strings, so the text columns cut theirs off
+   with an ellipsis rather than wrapping -- each cell carries the whole string in a `title` for
+   hovering, so nothing is actually lost. */
+.detail-table .what,
+.detail-table .note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .detail-table .comment {
@@ -189,8 +215,63 @@
   color: var(--text-muted);
 }
 
-.detail-table .category {
-  overflow-wrap: anywhere;
+/* The name is the row's subject and the comment its footnote, so the name gets the narrower share
+   and the comment the rest. */
+.transactions .what {
+  width: 34%;
+}
+
+/* Holds the badges and, on an unpaired row, the pairing dropdown. Sized as a share rather than in
+   rem so it gives way with the panel instead of squeezing the comment out of the row. */
+.corrections .marks {
+  width: 34%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Inline, unlike the block-level flex row the summary uses: in the table the badges share their
+   cell with the dropdown, and a block would push it onto a second line. */
+.detail-table .flags {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  vertical-align: middle;
+}
+
+/* The transaction a paired correction points at, named instead of merely flagged. Secondary to
+   the correction's own text -- the transaction has its own row in the table below. */
+.paired {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* The dropdown offering the day's transactions. Held to its cell so a long transaction name is
+   ellipsised by the select itself rather than widening the column. */
+.pair {
+  max-width: 100%;
+  padding: 0.0625rem 0.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.75rem;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.pair:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pair:disabled {
+  color: var(--text-muted);
+  cursor: progress;
 }
 
 .detail-table .uncategorised {
@@ -199,6 +280,7 @@
 }
 
 .detail-table .amount {
+  width: 7rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

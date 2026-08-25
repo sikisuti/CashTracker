@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { DailyBalance, DayDetails } from './daily-balance.model';
+import { DailyBalance, DayCorrection, DayDetails } from './daily-balance.model';
 
 @Injectable({ providedIn: 'root' })
 export class DailyBalanceService {
@@ -23,5 +23,19 @@ export class DailyBalanceService {
   /** Marks a day reviewed or unreviewed, returning the day as it was stored. */
   setReviewed(date: string, reviewed: boolean): Observable<DailyBalance> {
     return this.http.patch<DailyBalance>(`${this.baseUrl}/${date}`, { reviewed });
+  }
+
+  /**
+   * Marks a correction as the re-categorisation of one of the same day's transactions, returning
+   * the correction as it was stored.
+   */
+  pairCorrection(
+    date: string,
+    correctionId: number,
+    transactionId: number,
+  ): Observable<DayCorrection> {
+    return this.http.patch<DayCorrection>(`${this.baseUrl}/${date}/corrections/${correctionId}`, {
+      pairedTransactionId: transactionId,
+    });
   }
 }

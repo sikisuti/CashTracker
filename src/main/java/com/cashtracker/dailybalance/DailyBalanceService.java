@@ -1,7 +1,9 @@
 package com.cashtracker.dailybalance;
 
+import com.cashtracker.correction.Correction;
 import com.cashtracker.correction.CorrectionDto;
 import com.cashtracker.correction.CorrectionRepository;
+import com.cashtracker.transaction.Transaction;
 import com.cashtracker.transaction.TransactionDto;
 import com.cashtracker.transaction.TransactionRepository;
 import org.springframework.stereotype.Service;
@@ -56,5 +58,39 @@ public class DailyBalanceService {
             balance.setReviewed(reviewed);
             return DailyBalanceDto.from(repository.save(balance));
         });
+    }
+
+    /**
+     * Marks a correction as the re-categorisation of one of the same day's transactions. Empty
+     * when the day has no stored balance or holds no such correction -- both mean the caller asked
+     * about something that is not there. A transaction from another day, or a day already
+     * reviewed, is a bad request instead: the target exists, the pairing asked for is not allowed.
+     */
+    @Transactional
+    public Optional<CorrectionDto> pairCorrection(LocalDate date, long correctionId, long transactionId) {
+        Optional<DailyBalance> day = repository.findByDate(date);
+        if (day.isEmpty()) {
+            return Optional.empty();
+        }
+
+        DailyBalance balance = day.get();
+        if (balance.isReviewed()) {
+            throw new IllegalArgumentException("day " + date + " is already reviewed");
+        }
+
+        Optional<Correction> correction = correctionRepository.findById(correctionId)
+                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()));
+        if (correction.isEmpty()) {
+            return Optional.empty();
+        }
+
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "transaction " + transactionId + " does not belong to " + date));
+
+        Correction paired = correction.get();
+        paired.setPairedTransaction(transaction);
+        return Optional.of(CorrectionDto.from(correctionRepository.save(paired)));
     }
 }

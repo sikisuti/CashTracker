@@ -81,4 +81,8 @@ public class Correction {
     public Transaction getPairedTransaction() {
         return pairedTransaction;
     }
+
+    public void setPairedTransaction(Transaction pairedTransaction) {
+        this.pairedTransaction = pairedTransaction;
+    }
 }

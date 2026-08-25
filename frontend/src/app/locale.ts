@@ -9,7 +9,9 @@ registerLocaleData(localeHu);
  * already supplies what we want: a non-breaking space as the thousands separator and "Ft" after
  * the amount -- neither is hand-rolled here.
  */
-export const LOCALE_PROVIDERS: Provider[] = [{ provide: LOCALE_ID, useValue: 'hu' }];
+export const LOCALE = 'hu';
+
+export const LOCALE_PROVIDERS: Provider[] = [{ provide: LOCALE_ID, useValue: LOCALE }];
 
 /** Display formats shared by every template, so they cannot drift apart. */
 export const FORMATS = {
