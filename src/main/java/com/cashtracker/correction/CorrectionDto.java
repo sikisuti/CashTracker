@@ -1,5 +1,9 @@
 package com.cashtracker.correction;
 
+import com.cashtracker.transaction.Transaction;
+
+import java.util.List;
+
 /** A manual balance adjustment on one day, as shown in that day's detail view. */
 public record CorrectionDto(
         Long id,
@@ -7,7 +11,8 @@ public record CorrectionDto(
         String comment,
         long amount,
         boolean onlyMove,
-        Long pairedTransactionId) {
+        /** Ids of the transactions this correction re-categorises; empty when it stands alone. */
+        List<Long> pairedTransactionIds) {
 
     public static CorrectionDto from(Correction correction) {
         return new CorrectionDto(
@@ -16,6 +21,6 @@ public record CorrectionDto(
                 correction.getComment(),
                 correction.getAmount(),
                 correction.isOnlyMove(),
-                correction.getPairedTransaction() == null ? null : correction.getPairedTransaction().getId());
+                correction.getPairedTransactions().stream().map(Transaction::getId).toList());
     }
 }

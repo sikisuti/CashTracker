@@ -32,8 +32,8 @@ export interface DayCorrection {
   amount: number;
   /** True when the correction only re-categorises money rather than adding any. */
   onlyMove: boolean;
-  /** The transaction this correction re-categorises, or null when it stands alone. */
-  pairedTransactionId: number | null;
+  /** Ids of the transactions this correction re-categorises; empty when it stands alone. */
+  pairedTransactionIds: number[];
 }
 
 /** Everything stored about one day, as returned by `GET /api/daily-balances/{date}`. */

@@ -72,74 +72,95 @@
                 @for (correction of group.rows; track correction.id) {
                   <!-- Unpaired: an adjustment standing on its own rather than re-categorising a
                        transaction, so it is the one worth a second look. -->
-                  <tr [class.unpaired]="!correction.pairedTransactionId">
+                  <tr [class.unpaired]="!correction.pairedTransactionIds.length">
                     <td class="what" [title]="correction.comment">
                       <span class="comment">{{ correction.comment }}</span>
                     </td>
                     <td class="marks">
-                      @if (correction.onlyMove) {
-                        <span class="flags">
-                          <span class="flag manual">csak átsorolás</span>
-                        </span>
-                      }
+                      <span class="pairing">
+                        @if (correction.onlyMove) {
+                          <span class="flags">
+                            <span class="flag manual">csak átsorolás</span>
+                          </span>
+                        }
 
-                      @if (correction.pairedTransactionId) {
-                        <span class="pairing">
-                          @if (pairedWith(correction); as paired) {
-                            <!-- Names the transaction this correction re-categorises. -->
-                            <span class="paired" [title]="transactionLabel(paired)">
-                              {{ transactionLabel(paired) }}
+                        <!-- Paired: the chosen transactions stand as a plain list, with one button
+                             that releases the lot and brings the listbox back. -->
+                        @if (pairedIds(correction); as pairedIds) {
+                          @if (pairedIds.length) {
+                            <span class="paired-list">
+                              @for (pairedId of pairedIds; track pairedId) {
+                                <span
+                                  class="paired"
+                                  [class.unnamed]="!pairedTransaction(pairedId)"
+                                  [title]="pairingLabel(pairedId)"
+                                >
+                                  {{ pairingLabel(pairedId) }}
+                                </span>
+                              }
                             </span>
-                          } @else {
-                            <!-- Paired outside the day's own rows, so it cannot be named here. -->
-                            <span class="flags">
-                              <span class="flag predicted">párosított</span>
-                            </span>
+
+                            @if (dayOpen()) {
+                              <button
+                                type="button"
+                                class="unpair"
+                                [disabled]="pairing() === correction.id"
+                                [attr.aria-label]="
+                                  'Minden párosítás megszüntetése – ' + correction.comment
+                                "
+                                title="Minden párosítás megszüntetése"
+                                (click)="unpair(correction)"
+                              >
+                                <!-- A chain in two halves: the link this button breaks. -->
+                                <svg
+                                  class="icon"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M9.5 7H7a5 5 0 0 0 0 10h2.5" />
+                                  <path d="M14.5 7H17a5 5 0 0 1 0 10h-2.5" />
+                                  <path d="M12 4.5v2" />
+                                  <path d="M12 17.5v2" />
+                                </svg>
+                              </button>
+                            }
                           }
+                        }
 
-                          @if (dayOpen()) {
+                        <!-- Unpaired and still open: pick any number of the day's transactions at
+                             once. Nothing is stored until the button beside it is pressed. -->
+                        @if (offerableTo(correction); as offerable) {
+                          @if (offerable.length) {
+                            <select
+                              #listbox
+                              multiple
+                              class="pair"
+                              [size]="listboxRows(offerable)"
+                              [disabled]="pairing() === correction.id"
+                              [attr.aria-label]="'Párosítás tranzakciókkal – ' + correction.comment"
+                            >
+                              @for (transaction of offerable; track transaction.id) {
+                                <option [value]="transaction.id">
+                                  {{ transactionLabel(transaction) }}
+                                </option>
+                              }
+                            </select>
+
                             <button
                               type="button"
-                              class="unpair"
+                              class="confirm-pair"
                               [disabled]="pairing() === correction.id"
-                              [attr.aria-label]="'Párosítás megszüntetése – ' + correction.comment"
-                              title="Párosítás megszüntetése"
-                              (click)="unpair(correction)"
+                              (click)="pair(correction, listbox)"
                             >
-                              <!-- A chain in two halves: the link this button breaks. -->
-                              <svg
-                                class="icon"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="2"
-                                stroke-linecap="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M9.5 7H7a5 5 0 0 0 0 10h2.5" />
-                                <path d="M14.5 7H17a5 5 0 0 1 0 10h-2.5" />
-                                <path d="M12 4.5v2" />
-                                <path d="M12 17.5v2" />
-                              </svg>
+                              Párosítás
                             </button>
                           }
-                        </span>
-                      }
-
-                      <!-- Unpaired, on a day still open: offer that day's transactions to pair with. -->
-                      @if (!correction.pairedTransactionId && canPair()) {
-                        <select
-                          class="pair"
-                          [disabled]="pairing() === correction.id"
-                          [attr.aria-label]="'Párosítás tranzakcióval – ' + correction.comment"
-                          (change)="pair(correction, $event)"
-                        >
-                          <option value="">Párosítás…</option>
-                          @for (transaction of detail.transactions; track transaction.id) {
-                            <option [value]="transaction.id">{{ transactionLabel(transaction) }}</option>
-                          }
-                        </select>
-                      }
+                        }
+                      </span>
                     </td>
                     <td class="amount" [class.negative]="correction.amount < 0">
                       {{

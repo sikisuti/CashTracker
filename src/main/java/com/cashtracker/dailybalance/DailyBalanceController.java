@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -60,32 +61,32 @@ public class DailyBalanceController {
     }
 
     /**
-     * Pairs one of the day's corrections with one of its transactions; 404 if the day or the
-     * correction is not there, 400 if the transaction is not the same day's or the day is already
-     * reviewed.
+     * Sets which of the day's transactions a correction re-categorises, replacing whatever it held
+     * before; 404 if the day or the correction is not there, 400 if any transaction is not the same
+     * day's or the day is already reviewed. A PUT of the whole collection rather than a POST of one
+     * member, because that is how the panel edits it: a selection is chosen entire and saved once.
      */
-    @PatchMapping("/{date}/corrections/{correctionId}")
-    public ResponseEntity<CorrectionDto> pairCorrection(
+    @PutMapping("/{date}/corrections/{correctionId}/paired-transactions")
+    public ResponseEntity<CorrectionDto> setPairedTransactions(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @PathVariable long correctionId,
-            @RequestBody CorrectionPairRequest request) {
-        if (request.pairedTransactionId() == null) {
-            throw new IllegalArgumentException("'pairedTransactionId' is required");
+            @RequestBody PairTransactionsRequest request) {
+        if (request.transactionIds() == null) {
+            throw new IllegalArgumentException("'transactionIds' is required");
         }
 
-        return ResponseEntity.of(service.pairCorrection(date, correctionId, request.pairedTransactionId()));
+        return ResponseEntity.of(service.setPairedTransactions(date, correctionId, request.transactionIds()));
     }
 
     /**
-     * Drops a correction's link to its transaction; 404 if the day or the correction is not there,
-     * 400 if the day is already reviewed. Addressed as the pairing itself rather than as another
-     * PATCH of the correction, so that clearing it needs no "really null" flag in a body.
+     * Releases every transaction a correction claims; 404 if the day or the correction is not
+     * there, 400 if the day is already reviewed.
      */
-    @DeleteMapping("/{date}/corrections/{correctionId}/paired-transaction")
-    public ResponseEntity<CorrectionDto> unpairCorrection(
+    @DeleteMapping("/{date}/corrections/{correctionId}/paired-transactions")
+    public ResponseEntity<CorrectionDto> clearPairedTransactions(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @PathVariable long correctionId) {
-        return ResponseEntity.of(service.unpairCorrection(date, correctionId));
+        return ResponseEntity.of(service.clearPairedTransactions(date, correctionId));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

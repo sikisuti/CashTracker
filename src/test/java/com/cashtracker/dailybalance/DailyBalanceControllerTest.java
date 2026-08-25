@@ -14,13 +14,17 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -70,7 +74,7 @@ class DailyBalanceControllerTest {
                 new DailyBalanceDto(DATE, 4818549, false, false, true),
                 List.of(new TransactionDto(7L, DATE, "kartyas vasarlas",
                         LocalDateTime.of(2026, 8, 19, 10, 30), -3200, "1234", "Bolt", "kenyer", "Elelmiszer")),
-                List.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, null)))));
+                List.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())))));
 
         mockMvc.perform(get("/api/daily-balances/2026-08-19"))
                 .andExpect(status().isOk())
@@ -113,75 +117,73 @@ class DailyBalanceControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    private static final String PAIRINGS = "/api/daily-balances/2026-08-19/corrections/3/paired-transactions";
+
     @Test
-    void pairsACorrectionWithATransaction() throws Exception {
-        when(service.pairCorrection(DATE, 3L, 7L))
-                .thenReturn(Optional.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, 7L)));
+    void setsEveryTransactionOfACorrectionAtOnce() throws Exception {
+        when(service.setPairedTransactions(DATE, 3L, List.of(7L, 9L))).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of(7L, 9L))));
 
-        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"pairedTransactionId\":7}"))
+        mockMvc.perform(put(PAIRINGS).contentType(APPLICATION_JSON).content("{\"transactionIds\":[7,9]}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.pairedTransactionId").value(7));
+                .andExpect(jsonPath("$.pairedTransactionIds", hasSize(2)))
+                .andExpect(jsonPath("$.pairedTransactionIds[0]").value(7))
+                .andExpect(jsonPath("$.pairedTransactionIds[1]").value(9));
 
-        verify(service).pairCorrection(DATE, 3L, 7L);
+        verify(service).setPairedTransactions(DATE, 3L, List.of(7L, 9L));
     }
 
     @Test
     void reportsNotFoundWhenPairingACorrectionThatIsNotThere() throws Exception {
-        when(service.pairCorrection(DATE, 3L, 7L)).thenReturn(Optional.empty());
+        when(service.setPairedTransactions(DATE, 3L, List.of(7L))).thenReturn(Optional.empty());
 
-        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"pairedTransactionId\":7}"))
+        mockMvc.perform(put(PAIRINGS).contentType(APPLICATION_JSON).content("{\"transactionIds\":[7]}"))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void reportsBadRequestWhenTheChosenTransactionIsNotAllowed() throws Exception {
-        when(service.pairCorrection(DATE, 3L, 7L)).thenThrow(new IllegalArgumentException("other day"));
+        when(service.setPairedTransactions(DATE, 3L, List.of(7L)))
+                .thenThrow(new IllegalArgumentException("other day"));
 
-        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"pairedTransactionId\":7}"))
+        mockMvc.perform(put(PAIRINGS).contentType(APPLICATION_JSON).content("{\"transactionIds\":[7]}"))
                 .andExpect(status().isBadRequest());
     }
 
+    /** An omitted list must not be read as an empty one, which would release every pairing. */
     @Test
-    void rejectsAPairingWithoutATransactionIdAsBadRequest() throws Exception {
-        mockMvc.perform(patch("/api/daily-balances/2026-08-19/corrections/3")
-                        .contentType(APPLICATION_JSON)
-                        .content("{}"))
+    void rejectsAPairingWithoutTheTransactionListAsBadRequest() throws Exception {
+        mockMvc.perform(put(PAIRINGS).contentType(APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+
+        verify(service, never()).setPairedTransactions(any(), anyLong(), any());
     }
 
     @Test
-    void unpairsACorrection() throws Exception {
-        when(service.unpairCorrection(DATE, 3L))
-                .thenReturn(Optional.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, null)));
+    void releasesEveryTransactionOfACorrection() throws Exception {
+        when(service.clearPairedTransactions(DATE, 3L)).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())));
 
-        mockMvc.perform(delete("/api/daily-balances/2026-08-19/corrections/3/paired-transaction"))
+        mockMvc.perform(delete(PAIRINGS))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.pairedTransactionId").doesNotExist())
+                .andExpect(jsonPath("$.pairedTransactionIds", hasSize(0)))
                 .andExpect(jsonPath("$.amount").value(-500));
 
-        verify(service).unpairCorrection(DATE, 3L);
+        verify(service).clearPairedTransactions(DATE, 3L);
     }
 
     @Test
     void reportsNotFoundWhenUnpairingACorrectionThatIsNotThere() throws Exception {
-        when(service.unpairCorrection(DATE, 3L)).thenReturn(Optional.empty());
+        when(service.clearPairedTransactions(DATE, 3L)).thenReturn(Optional.empty());
 
-        mockMvc.perform(delete("/api/daily-balances/2026-08-19/corrections/3/paired-transaction"))
-                .andExpect(status().isNotFound());
+        mockMvc.perform(delete(PAIRINGS)).andExpect(status().isNotFound());
     }
 
     @Test
     void reportsBadRequestWhenUnpairingOnAReviewedDay() throws Exception {
-        when(service.unpairCorrection(DATE, 3L)).thenThrow(new IllegalArgumentException("reviewed"));
+        when(service.clearPairedTransactions(DATE, 3L)).thenThrow(new IllegalArgumentException("reviewed"));
 
-        mockMvc.perform(delete("/api/daily-balances/2026-08-19/corrections/3/paired-transaction"))
-                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete(PAIRINGS)).andExpect(status().isBadRequest());
     }
 
     @Test

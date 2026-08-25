@@ -79,6 +79,10 @@ class LegacyImportService {
     }
 
     private void clearExistingData() {
+        // The batch delete below issues a bare DELETE, which never touches the join table holding
+        // the pairings -- and SQLite leaves foreign keys unenforced, so nothing cascades either.
+        // Clearing it first is what keeps a re-import from stacking orphan rows.
+        correctionRepository.deleteAllPairedTransactions();
         correctionRepository.deleteAllInBatch();
         transactionRepository.deleteAllInBatch();
         categoryMatchingRuleRepository.deleteAllInBatch();
@@ -147,9 +151,12 @@ class LegacyImportService {
 
         for (CorrectionJson c : dayJson.corrections()) {
             Category category = categoriesByName.get(c.type());
+            // The export carries at most one paired transaction per correction, so an import can
+            // only ever produce a set of nought or one -- the several a correction may now hold
+            // are made in the app, not brought in from CashCounter.
             Transaction paired = c.pairedTransactionId() == 0 ? null : transactionsBySourceId.get(c.pairedTransactionId());
-            correctionRepository.save(new Correction(
-                    dailyBalance, category, c.comment(), c.amount(), c.onlyMove(), paired));
+            correctionRepository.save(new Correction(dailyBalance, category, c.comment(), c.amount(), c.onlyMove(),
+                    paired == null ? Set.of() : Set.of(paired)));
         }
 
         return new DayImportResult(dayJson.transactions().size(), dayJson.corrections().size());

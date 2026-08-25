@@ -227,29 +227,39 @@
   width: 34%;
 }
 
-/* Holds the badges and, on an unpaired row, the pairing dropdown. Sized as a share rather than in
-   rem so it gives way with the panel instead of squeezing the comment out of the row. */
+/* Holds the badges and either the listbox or the transactions chosen from it. Sized as a share
+   rather than in rem so it gives way with the panel instead of squeezing the comment out of the
+   row. This is the one cell allowed to grow past a single line: a listbox is several rows tall by
+   nature, and a correction covering three transactions lists three of them. */
 .corrections .marks {
   width: 34%;
   overflow: hidden;
-  white-space: nowrap;
 }
 
 /* Inline, unlike the block-level flex row the summary uses: in the table the badges share their
-   cell with the dropdown, and a block would push it onto a second line. */
+   cell with the listbox, and a block would push it onto a second line. */
 .detail-table .flags {
   display: inline-flex;
   flex-wrap: nowrap;
   vertical-align: middle;
 }
 
-/* The named transaction and the button that unlinks it, kept on one line together. */
+/* Everything the cell holds: badges, then either the paired list beside its unlink button, or the
+   listbox above the button that saves it. */
 .pairing {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.125rem;
-  max-width: 100%;
-  vertical-align: middle;
+  gap: 0.25rem;
+}
+
+/* What a correction claims, once claimed: a plain stacked list, not a set of controls. Editing it
+   means releasing the lot and choosing again, so nothing here is clickable. */
+.paired-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 /* The transaction a paired correction points at, named instead of merely flagged. Secondary to
@@ -259,8 +269,17 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+/* A pairing pointing outside the day: there is no transaction here to name it by, so it says only
+   that the link exists -- and reads as the odd one out, which is what it is. */
+.paired.unnamed {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-size: 0.6875rem;
 }
 
 .unpair {
@@ -294,19 +313,56 @@
   height: 0.875rem;
 }
 
-/* The dropdown offering the day's transactions. Held to its cell so a long transaction name is
-   ellipsised by the select itself rather than widening the column. */
+/* The listbox offering the day's transactions. Held to its cell so a long transaction name is
+   ellipsised by the listbox itself rather than widening the column. Full width of the cell: it is
+   several lines tall regardless, so there is nothing to gain by keeping it narrow. */
 .pair {
+  width: 100%;
   max-width: 100%;
-  padding: 0.0625rem 0.25rem;
+  padding: 0.0625rem;
   border: 1px solid var(--border-strong);
   border-radius: 0.375rem;
   background: var(--surface-raised);
   color: var(--text);
   font: inherit;
   font-size: 0.75rem;
-  vertical-align: middle;
   cursor: pointer;
+}
+
+.pair option {
+  padding: 0.0625rem 0.1875rem;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Saves the whole selection at once -- the listbox stores nothing on its own. */
+.confirm-pair {
+  align-self: flex-start;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.confirm-pair:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.confirm-pair:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.confirm-pair:disabled {
+  cursor: progress;
+  opacity: 0.5;
 }
 
 .pair:focus-visible {

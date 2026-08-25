@@ -9,8 +9,16 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "corrections")
@@ -37,21 +45,30 @@ public class Correction {
     @Column(name = "only_move", nullable = false)
     private boolean onlyMove;
 
-    @ManyToOne
-    @JoinColumn(name = "paired_transaction_id")
-    private Transaction pairedTransaction;
+    /**
+     * The transactions this correction re-categorises, in the order the day lists them. Nothing
+     * stops two corrections claiming the same transaction: splitting one bank charge across
+     * several categories is exactly that.
+     */
+    @ManyToMany
+    @JoinTable(
+            name = "correction_paired_transactions",
+            joinColumns = @JoinColumn(name = "correction_id"),
+            inverseJoinColumns = @JoinColumn(name = "transaction_id"))
+    @OrderBy("transactionDateTime asc, id asc")
+    private Set<Transaction> pairedTransactions = new LinkedHashSet<>();
 
     protected Correction() {
     }
 
     public Correction(DailyBalance dailyBalance, Category category, String comment, long amount, boolean onlyMove,
-            Transaction pairedTransaction) {
+            Collection<Transaction> pairedTransactions) {
         this.dailyBalance = dailyBalance;
         this.category = category;
         this.comment = comment;
         this.amount = amount;
         this.onlyMove = onlyMove;
-        this.pairedTransaction = pairedTransaction;
+        this.pairedTransactions = new LinkedHashSet<>(pairedTransactions);
     }
 
     public Long getId() {
@@ -78,11 +95,18 @@ public class Correction {
         return onlyMove;
     }
 
-    public Transaction getPairedTransaction() {
-        return pairedTransaction;
+    public Set<Transaction> getPairedTransactions() {
+        return Collections.unmodifiableSet(pairedTransactions);
     }
 
-    public void setPairedTransaction(Transaction pairedTransaction) {
-        this.pairedTransaction = pairedTransaction;
+    /**
+     * Replaces every pairing at once -- the correction is re-categorising this set of transactions
+     * and no other. An empty collection releases them all, leaving the correction itself in place.
+     * The existing set is emptied rather than swapped for a new one, so Hibernate sees the change
+     * as edits to the collection it is managing.
+     */
+    public void setPairedTransactions(Collection<Transaction> transactions) {
+        pairedTransactions.clear();
+        pairedTransactions.addAll(transactions);
     }
 }

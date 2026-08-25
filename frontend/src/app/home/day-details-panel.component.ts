@@ -60,10 +60,19 @@ export class DayDetailsPanelComponent {
     return !!details && !details.balance.reviewed;
   });
 
-  /** A day with no transactions -- a predicted one, typically -- has nothing to offer in the list. */
-  protected readonly canPair = computed(
-    () => this.dayOpen() && (this.details()?.transactions.length ?? 0) > 0,
-  );
+  /**
+   * The transactions a correction can be paired with. Offered only while it claims none: once it
+   * does, the listbox gives way to the static list of what was chosen, and the way back is the
+   * unlink button. Empty on a settled day, and on a day with no transactions at all -- a predicted
+   * one, typically -- in which case no listbox is drawn either.
+   */
+  protected offerableTo(correction: DayCorrection): DayTransaction[] {
+    if (!this.dayOpen() || correction.pairedTransactionIds.length) {
+      return [];
+    }
+
+    return this.details()?.transactions ?? [];
+  }
 
   /** The correction whose pairing is in flight, so its controls can be held disabled. */
   protected readonly pairing = signal<number | null>(null);
@@ -79,9 +88,7 @@ export class DayDetailsPanelComponent {
   private readonly recategorisedIds = computed(
     () =>
       new Set(
-        this.details()
-          ?.corrections.map((correction) => correction.pairedTransactionId)
-          .filter((id) => id !== null) ?? [],
+        this.details()?.corrections.flatMap((correction) => correction.pairedTransactionIds) ?? [],
       ),
   );
 
@@ -114,13 +121,36 @@ export class DayDetailsPanelComponent {
   }
 
   /**
-   * The transaction a correction re-categorises, or undefined when it is unpaired -- or paired
-   * with one that is not among the day's own, which the stored data has no way to show here.
+   * The transactions a correction re-categorises, in the order the day lists them, with any that
+   * the day does not hold last. Those cannot be named, but they are still shown and still
+   * droppable -- a pointer at a transaction that is not there is exactly the one worth clearing.
    */
-  protected pairedWith(correction: DayCorrection): DayTransaction | undefined {
-    return correction.pairedTransactionId
-      ? this.transactionsById().get(correction.pairedTransactionId)
-      : undefined;
+  protected pairedIds(correction: DayCorrection): number[] {
+    const paired = new Set(correction.pairedTransactionIds);
+    const byId = this.transactionsById();
+
+    return [
+      ...(this.details()?.transactions ?? []).filter((row) => paired.has(row.id)).map((row) => row.id),
+      ...correction.pairedTransactionIds.filter((id) => !byId.has(id)),
+    ];
+  }
+
+  protected pairedTransaction(id: number): DayTransaction | undefined {
+    return this.transactionsById().get(id);
+  }
+
+  /**
+   * How tall the listbox stands. Short days show every row at once; longer ones stop at five and
+   * scroll, so one busy day cannot push the corrections below it off the panel.
+   */
+  protected listboxRows(offerable: DayTransaction[]): number {
+    return Math.min(offerable.length, 5);
+  }
+
+  /** What a pairing is called on screen: the transaction's own line, or the bare flag word. */
+  protected pairingLabel(id: number): string {
+    const transaction = this.pairedTransaction(id);
+    return transaction ? this.transactionLabel(transaction) : 'párosított';
   }
 
   /**
@@ -146,28 +176,29 @@ export class DayDetailsPanelComponent {
     return `${transaction.owner || transaction.type} · ${amount}`;
   }
 
-  /** Pairs a correction with the transaction picked from its dropdown. */
-  protected pair(correction: DayCorrection, event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    const transactionId = Number(select.value);
+  /**
+   * Pairs a correction with everything picked in its listbox, in one go. The listbox is only a
+   * proposal until this runs -- selecting rows stores nothing, which is what lets several be
+   * chosen before anything is written.
+   */
+  protected pair(correction: DayCorrection, listbox: HTMLSelectElement): void {
+    const transactionIds = [...listbox.selectedOptions].map((option) => Number(option.value));
 
-    if (!transactionId) {
+    if (!transactionIds.length) {
       return;
     }
 
     this.change(
-      this.dailyBalanceService.pairCorrection(this.key(), correction.id, transactionId),
+      this.dailyBalanceService.setPairedTransactions(this.key(), correction.id, transactionIds),
       correction.id,
       'pair',
-      // Nothing was stored, so put the dropdown back to its unchosen state.
-      () => (select.value = ''),
     );
   }
 
-  /** Drops a correction's link to its transaction, leaving the correction itself in the day. */
+  /** Releases every transaction a correction claims, leaving the correction itself in the day. */
   protected unpair(correction: DayCorrection): void {
     this.change(
-      this.dailyBalanceService.unpairCorrection(this.key(), correction.id),
+      this.dailyBalanceService.clearPairedTransactions(this.key(), correction.id),
       correction.id,
       'unpair',
     );
@@ -181,7 +212,6 @@ export class DayDetailsPanelComponent {
     request: Observable<DayCorrection>,
     correctionId: number,
     kind: 'pair' | 'unpair',
-    revert?: () => void,
   ): void {
     this.pairing.set(correctionId);
     this.pairError.set(null);
@@ -198,10 +228,10 @@ export class DayDetailsPanelComponent {
             : details,
         );
       },
+      // Nothing was stored, so the listbox keeps its selection and the change can be tried again.
       error: () => {
         this.pairing.set(null);
         this.pairError.set(kind);
-        revert?.();
       },
     });
   }

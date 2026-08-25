@@ -26,23 +26,23 @@ export class DailyBalanceService {
   }
 
   /**
-   * Marks a correction as the re-categorisation of one of the same day's transactions, returning
-   * the correction as it was stored.
+   * Sets which of the same day's transactions a correction re-categorises, replacing whatever it
+   * held before, and returning the correction as it was stored.
    */
-  pairCorrection(
+  setPairedTransactions(
     date: string,
     correctionId: number,
-    transactionId: number,
+    transactionIds: number[],
   ): Observable<DayCorrection> {
-    return this.http.patch<DayCorrection>(`${this.baseUrl}/${date}/corrections/${correctionId}`, {
-      pairedTransactionId: transactionId,
-    });
+    return this.http.put<DayCorrection>(this.pairings(date, correctionId), { transactionIds });
   }
 
-  /** Drops a correction's link to its transaction, returning the correction as it was stored. */
-  unpairCorrection(date: string, correctionId: number): Observable<DayCorrection> {
-    return this.http.delete<DayCorrection>(
-      `${this.baseUrl}/${date}/corrections/${correctionId}/paired-transaction`,
-    );
+  /** Releases every transaction a correction claims, returning the correction as it was stored. */
+  clearPairedTransactions(date: string, correctionId: number): Observable<DayCorrection> {
+    return this.http.delete<DayCorrection>(this.pairings(date, correctionId));
+  }
+
+  private pairings(date: string, correctionId: number): string {
+    return `${this.baseUrl}/${date}/corrections/${correctionId}/paired-transactions`;
   }
 }

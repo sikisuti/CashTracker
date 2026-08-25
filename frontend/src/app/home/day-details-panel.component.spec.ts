@@ -216,7 +216,7 @@ describe('DayDetailsPanelComponent', () => {
             comment: 'készpénz',
             amount: -500,
             onlyMove: true,
-            pairedTransactionId: 7,
+            pairedTransactionIds: [7],
           },
         ],
       }),
@@ -230,25 +230,24 @@ describe('DayDetailsPanelComponent', () => {
 
     // The badges are the row's own column, so the comment cell holds nothing but the comment.
     const flags = fixture.nativeElement.querySelectorAll('.corrections tbody .marks .flag');
-    expect([...flags].map((flag: Element) => flag.textContent!.trim())).toEqual([
-      'csak átsorolás',
-      'párosított',
-    ]);
+    expect([...flags].map((flag: Element) => flag.textContent!.trim())).toEqual(['csak átsorolás']);
+    // This day carries no transactions, so its one pairing cannot be named -- only stated.
+    expect(textOf(fixture, '.corrections tbody .paired-list .paired')).toBe('párosított');
   });
 
   /** A correction standing on its own is the one to look at, so it is picked out of the list. */
   it('should mark only the unpaired corrections', () => {
-    const correction = (id: number, pairedTransactionId: number | null) => ({
+    const correction = (id: number, pairedTransactionIds: number[]) => ({
       id,
       category: 'Élelmiszer',
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
-      pairedTransactionId,
+      pairedTransactionIds,
     });
 
     const fixture = render(
-      details({ corrections: [correction(1, 7), correction(2, null), correction(3, 9)] }),
+      details({ corrections: [correction(1, [7]), correction(2, []), correction(3, [9])] }),
     );
 
     const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr:not(.group-heading)');
@@ -259,14 +258,14 @@ describe('DayDetailsPanelComponent', () => {
     ]);
   });
 
-  describe('pairing an unpaired correction', () => {
-    const correction = (id: number, pairedTransactionId: number | null = null) => ({
+  describe('pairing corrections with transactions', () => {
+    const correction = (id: number, pairedTransactionIds: number[] = []) => ({
       id,
       category: 'Élelmiszer',
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
-      pairedTransactionId,
+      pairedTransactionIds,
     });
 
     const transaction = (id: number, owner: string) => ({
@@ -283,9 +282,15 @@ describe('DayDetailsPanelComponent', () => {
 
     const openDay = (overrides: Partial<DayDetails> = {}) =>
       details({
-        balance: { date: key, balance: 4818549, balanceSetManually: false, predicted: false, reviewed: false },
+        balance: {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: false,
+        },
         transactions: [transaction(7, 'Bolt'), transaction(9, 'Benzinkút')],
-        corrections: [correction(3), correction(4, 7)],
+        corrections: [correction(3), correction(4, [7])],
         ...overrides,
       });
 
@@ -293,96 +298,28 @@ describe('DayDetailsPanelComponent', () => {
       ...fixture.nativeElement.querySelectorAll('.corrections .pair'),
     ];
 
-    it('should offer the dropdown on the unpaired correction only', () => {
-      const fixture = render(openDay());
-
-      const rows = fixture.nativeElement.querySelectorAll(
-        '.corrections tbody tr:not(.group-heading)',
-      );
-      expect(rows).toHaveLength(2);
-      expect(rows[0].querySelector('.pair')).not.toBeNull();
-      expect(rows[1].querySelector('.pair')).toBeNull();
-    });
-
-    it('should list the transactions of the day under a Hungarian placeholder', () => {
-      const fixture = render(openDay());
-
-      const options = [...selects(fixture)[0].options].map((option) => option.textContent!.trim());
-      expect(options[0]).toBe('Párosítás…');
-      expect(options[1]).toContain('Bolt');
-      expect(options[1]).not.toContain('10:30');
-      expect(options[2]).toContain('Benzinkút');
-      expect([...selects(fixture)[0].options].map((option) => option.value)).toEqual(['', '7', '9']);
-    });
-
-    /** A reviewed day is settled -- its pairings are not up for editing. */
-    it('should offer no dropdown on a reviewed day', () => {
-      const fixture = render(
-        openDay({
-          balance: {
-            date: key,
-            balance: 4818549,
-            balanceSetManually: false,
-            predicted: false,
-            reviewed: true,
-          },
-        }),
-      );
-
-      expect(selects(fixture)).toHaveLength(0);
-    });
-
-    /** Predicted days carry corrections but no transactions, so there is nothing to pair to. */
-    it('should offer no dropdown when the day has no transactions', () => {
-      const fixture = render(openDay({ transactions: [] }));
-
-      expect(selects(fixture)).toHaveLength(0);
-    });
-
-    it('should pair the correction with the chosen transaction', () => {
-      const fixture = render(openDay());
-
-      const select = selects(fixture)[0];
-      select.value = '9';
-      select.dispatchEvent(new Event('change'));
-      fixture.detectChanges();
-
-      const request = httpMock.expectOne(`/api/daily-balances/${key}/corrections/3`);
-      expect(request.request.method).toBe('PATCH');
-      expect(request.request.body).toEqual({ pairedTransactionId: 9 });
-
-      request.flush(correction(3, 9));
-      fixture.detectChanges();
-
-      // Paired now: the row loses its highlight and its dropdown, and names the transaction.
-      expect(selects(fixture)).toHaveLength(0);
-      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(0);
-      expect(textOf(fixture, '.corrections tbody .paired')).toBe(`Benzinkút · -3${NBSP}200${NBSP}Ft`);
-    });
-
-    /** The dropdown and the row it produces must describe the same transaction the same way. */
-    it('should name the paired transaction the way its dropdown option did', () => {
-      const fixture = render(openDay());
-
-      const chosen = [...selects(fixture)[0].options].find((option) => option.value === '7')!;
-      const summaries = [...fixture.nativeElement.querySelectorAll('.corrections .paired')];
-
-      expect(summaries).toHaveLength(1);
-      expect(summaries[0].textContent!.trim()).toBe(chosen.textContent!.trim());
-      expect(summaries[0].textContent!.trim()).toBe(`Bolt · -3${NBSP}200${NBSP}Ft`);
-    });
-
-    /** Legacy rows can point at a transaction the day does not hold; the flag still says so. */
-    it('should fall back to the flag when the paired transaction is not the day\'s', () => {
-      const fixture = render(openDay({ corrections: [correction(4, 999)] }));
-
-      expect(fixture.nativeElement.querySelector('.corrections .paired')).toBeNull();
-      expect(textOf(fixture, '.corrections tbody .flag.predicted')).toBe('párosított');
-    });
-
     const unpairButtons = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement[] => [
       ...fixture.nativeElement.querySelectorAll('.corrections .unpair'),
     ];
+
+    const confirmButtons = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('.corrections .confirm-pair'),
+    ];
+
+    const optionValues = (select: HTMLSelectElement): string[] =>
+      [...select.options].map((option) => option.value);
+
+    /** Selects several options the way a listbox does. */
+    const choose = (listbox: HTMLSelectElement, ...values: string[]): void => {
+      for (const option of listbox.options) {
+        option.selected = values.includes(option.value);
+      }
+    };
+
+    const pairedTexts = (fixture: ComponentFixture<DayDetailsPanelComponent>): string[] =>
+      [...fixture.nativeElement.querySelectorAll('.corrections .paired-list .paired')].map(
+        (row: Element) => row.textContent!.trim(),
+      );
 
     /** Transaction 7 is spoken for by correction 4; transaction 9 is not. */
     const fadedOwners = (fixture: ComponentFixture<DayDetailsPanelComponent>): string[] =>
@@ -390,62 +327,32 @@ describe('DayDetailsPanelComponent', () => {
         (row: Element) => row.querySelector('.owner')!.textContent!.trim(),
       );
 
-    it('should fade the transactions a correction already re-categorises', () => {
-      const fixture = render(openDay());
-
-      expect(fadedOwners(fixture)).toEqual(['Bolt']);
-    });
-
-    it('should fade the transaction as soon as it is paired', () => {
-      const fixture = render(openDay());
-
-      const select = selects(fixture)[0];
-      select.value = '9';
-      select.dispatchEvent(new Event('change'));
-      fixture.detectChanges();
-
-      httpMock.expectOne(`/api/daily-balances/${key}/corrections/3`).flush(correction(3, 9));
-      fixture.detectChanges();
-
-      expect(fadedOwners(fixture)).toEqual(['Bolt', 'Benzinkút']);
-    });
-
-    it('should un-fade the transaction when its correction is unpaired', () => {
-      const fixture = render(openDay());
-
-      unpairButtons(fixture)[0].click();
-      fixture.detectChanges();
-
-      httpMock
-        .expectOne(`/api/daily-balances/${key}/corrections/4/paired-transaction`)
-        .flush(correction(4, null));
-      fixture.detectChanges();
-
-      expect(fadedOwners(fixture)).toEqual([]);
-    });
-
-    it('should offer the unpair button on the paired correction only', () => {
+    it('should offer a listbox only on the corrections that claim nothing yet', () => {
       const fixture = render(openDay());
 
       const rows = fixture.nativeElement.querySelectorAll(
         '.corrections tbody tr:not(.group-heading)',
       );
-      expect(rows[0].querySelector('.unpair')).toBeNull();
-      expect(rows[1].querySelector('.unpair')).not.toBeNull();
-      expect(rows[1].querySelector('.unpair svg')).not.toBeNull();
+      expect(rows[0].querySelector('.pair')).not.toBeNull();
+      expect(rows[1].querySelector('.pair')).toBeNull();
     });
 
-    /** Reachable without sight of the icon, and named for the row it belongs to. */
-    it('should label the unpair button in Hungarian', () => {
+    /** A listbox, not a dropdown: several transactions are chosen before anything is stored. */
+    it('should let several transactions be selected at once', () => {
       const fixture = render(openDay());
 
-      expect(unpairButtons(fixture)[0].getAttribute('aria-label')).toBe(
-        'Párosítás megszüntetése – korrekció 4',
-      );
+      expect(selects(fixture)[0].multiple).toBe(true);
+      expect(optionValues(selects(fixture)[0])).toEqual(['7', '9']);
     });
 
-    /** Symmetric with pairing: a settled day offers neither control. */
-    it('should offer no unpair button on a reviewed day', () => {
+    it('should stand as tall as the day is long, up to five rows', () => {
+      const fixture = render(openDay());
+
+      expect(selects(fixture)[0].size).toBe(2);
+    });
+
+    /** A reviewed day is settled -- its pairings are not up for editing. */
+    it('should offer neither listbox nor unpair button on a reviewed day', () => {
       const fixture = render(
         openDay({
           balance: {
@@ -458,36 +365,172 @@ describe('DayDetailsPanelComponent', () => {
         }),
       );
 
+      expect(selects(fixture)).toHaveLength(0);
       expect(unpairButtons(fixture)).toHaveLength(0);
     });
 
-    /** A day with no transactions still shows the button: the link can be dropped either way. */
-    it('should still offer the unpair button when the day has no transactions', () => {
+    /** Predicted days carry corrections but no transactions, so there is nothing to pair to. */
+    it('should offer no listbox when the day has no transactions', () => {
       const fixture = render(openDay({ transactions: [] }));
 
       expect(selects(fixture)).toHaveLength(0);
-      expect(unpairButtons(fixture)).toHaveLength(1);
     });
 
-    it('should drop the link and give the correction its dropdown back', () => {
+    it('should store nothing until the selection is confirmed', () => {
       const fixture = render(openDay());
 
+      choose(selects(fixture)[0], '7', '9');
+      selects(fixture)[0].dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      httpMock.expectNone(`/api/daily-balances/${key}/corrections/3/paired-transactions`);
+    });
+
+    it('should pair every selected transaction in one request', () => {
+      // This day holds the one correction, so the list below is unambiguously its own.
+      const fixture = render(openDay({ corrections: [correction(3)] }));
+
+      choose(selects(fixture)[0], '7', '9');
+      confirmButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(
+        `/api/daily-balances/${key}/corrections/3/paired-transactions`,
+      );
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ transactionIds: [7, 9] });
+
+      request.flush(correction(3, [7, 9]));
+      fixture.detectChanges();
+
+      // Paired now: the listbox gives way to a plain list of what was chosen.
+      expect(selects(fixture)[0]).toBeUndefined();
+      expect(pairedTexts(fixture)).toEqual([
+        `Bolt · -3${NBSP}200${NBSP}Ft`,
+        `Benzinkút · -3${NBSP}200${NBSP}Ft`,
+      ]);
+      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(0);
+    });
+
+    it('should do nothing when the button is pressed with nothing selected', () => {
+      const fixture = render(openDay());
+
+      confirmButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock.expectNone(`/api/daily-balances/${key}/corrections/3/paired-transactions`);
+    });
+
+    /** The listbox and the list it turns into must describe a transaction the same way. */
+    it('should name a paired transaction the way its listbox option did', () => {
+      const fixture = render(openDay());
+
+      const offered = [...selects(fixture)[0].options].find((option) => option.value === '7')!;
+
+      expect(pairedTexts(fixture)).toEqual([offered.textContent!.trim()]);
+      expect(pairedTexts(fixture)).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft`]);
+    });
+
+    /** Legacy rows can point at a transaction the day does not hold; it still gets a line. */
+    it('should fall back to the bare word when the paired transaction is not the day\'s', () => {
+      const fixture = render(openDay({ corrections: [correction(4, [999])] }));
+
+      expect(pairedTexts(fixture)).toEqual(['párosított']);
+      expect(fixture.nativeElement.querySelector('.corrections .paired.unnamed')).not.toBeNull();
+    });
+
+    /** The nameable ones first, in the day's order, with the stray pointer after them. */
+    it('should list every pairing when only some are the day\'s', () => {
+      const fixture = render(openDay({ corrections: [correction(4, [999, 7])] }));
+
+      expect(pairedTexts(fixture)).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft`, 'párosított']);
+    });
+
+    it('should fade the transactions a correction already re-categorises', () => {
+      const fixture = render(openDay());
+
+      expect(fadedOwners(fixture)).toEqual(['Bolt']);
+    });
+
+    it('should fade every transaction as soon as the selection is paired', () => {
+      const fixture = render(openDay());
+
+      choose(selects(fixture)[0], '9');
+      confirmButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/3/paired-transactions`)
+        .flush(correction(3, [9]));
+      fixture.detectChanges();
+
+      expect(fadedOwners(fixture)).toEqual(['Bolt', 'Benzinkút']);
+    });
+
+    /** Sharing is allowed, so one transaction claimed by two corrections stays faded just once. */
+    it('should fade a transaction claimed by two corrections without counting it twice', () => {
+      const fixture = render(openDay({ corrections: [correction(3, [7]), correction(4, [7])] }));
+
+      expect(fadedOwners(fixture)).toEqual(['Bolt']);
+    });
+
+    it('should offer one unpair button per paired correction, whatever it claims', () => {
+      const fixture = render(openDay({ corrections: [correction(3), correction(4, [7, 9])] }));
+
+      const rows = fixture.nativeElement.querySelectorAll(
+        '.corrections tbody tr:not(.group-heading)',
+      );
+      expect(rows[0].querySelectorAll('.unpair')).toHaveLength(0);
+      expect(rows[1].querySelectorAll('.unpair')).toHaveLength(1);
+      expect(rows[1].querySelector('.unpair svg')).not.toBeNull();
+    });
+
+    /** Reachable without sight of the icon, and named for the row it clears. */
+    it('should label the unpair button in Hungarian', () => {
+      const fixture = render(openDay());
+
+      expect(unpairButtons(fixture)[0].getAttribute('aria-label')).toBe(
+        'Minden párosítás megszüntetése – korrekció 4',
+      );
+    });
+
+    it('should release every transaction at once and bring the listbox back', () => {
+      const fixture = render(openDay({ corrections: [correction(4, [7, 9])] }));
+
+      expect(selects(fixture)).toHaveLength(0);
       unpairButtons(fixture)[0].click();
       fixture.detectChanges();
 
       const request = httpMock.expectOne(
-        `/api/daily-balances/${key}/corrections/4/paired-transaction`,
+        `/api/daily-balances/${key}/corrections/4/paired-transactions`,
       );
       expect(request.request.method).toBe('DELETE');
 
-      request.flush(correction(4, null));
+      request.flush(correction(4, []));
       fixture.detectChanges();
 
-      // Unpaired now: highlighted again, offered a dropdown, and no longer naming a transaction.
+      expect(pairedTexts(fixture)).toEqual([]);
       expect(unpairButtons(fixture)).toHaveLength(0);
-      expect(selects(fixture)).toHaveLength(2);
-      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(2);
-      expect(fixture.nativeElement.querySelector('.corrections .paired')).toBeNull();
+      expect(fixture.nativeElement.querySelectorAll('.corrections .unpaired')).toHaveLength(1);
+      expect(optionValues(selects(fixture)[0])).toEqual(['7', '9']);
+      expect(fadedOwners(fixture)).toEqual([]);
+    });
+
+    /** Otherwise a pointer at a transaction that is not there could never be cleared. */
+    it('should let an unnameable pairing be released too', () => {
+      const fixture = render(openDay({ transactions: [], corrections: [correction(4, [7])] }));
+
+      expect(unpairButtons(fixture)).toHaveLength(1);
+
+      unpairButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/4/paired-transactions`)
+        .flush(correction(4, []));
+      fixture.detectChanges();
+
+      expect(unpairButtons(fixture)).toHaveLength(0);
     });
 
     it('should report a failed unpairing in its own Hungarian wording', () => {
@@ -497,43 +540,34 @@ describe('DayDetailsPanelComponent', () => {
       fixture.detectChanges();
 
       httpMock
-        .expectOne(`/api/daily-balances/${key}/corrections/4/paired-transaction`)
+        .expectOne(`/api/daily-balances/${key}/corrections/4/paired-transactions`)
         .flush('boom', { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
       expect(textOf(fixture, '.pair-error')).toBe('A párosítás megszüntetése nem sikerült.');
-      // The row is untouched, so it still names its transaction and can be tried again.
+      // The row is untouched, so it still lists its transaction and can be tried again.
       expect(unpairButtons(fixture)).toHaveLength(1);
-      expect(fixture.nativeElement.querySelector('.corrections .paired')).not.toBeNull();
+      expect(pairedTexts(fixture)).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft`]);
     });
 
-    it('should leave the day alone when nothing is chosen', () => {
+    it('should report a failed pairing in Hungarian and keep the selection', () => {
       const fixture = render(openDay());
 
-      const select = selects(fixture)[0];
-      select.value = '';
-      select.dispatchEvent(new Event('change'));
-      fixture.detectChanges();
-
-      httpMock.expectNone(`/api/daily-balances/${key}/corrections/3`);
-    });
-
-    it('should report a failed pairing in Hungarian and keep the dropdown', () => {
-      const fixture = render(openDay());
-
-      const select = selects(fixture)[0];
-      select.value = '7';
-      select.dispatchEvent(new Event('change'));
+      choose(selects(fixture)[0], '7', '9');
+      confirmButtons(fixture)[0].click();
       fixture.detectChanges();
 
       httpMock
-        .expectOne(`/api/daily-balances/${key}/corrections/3`)
+        .expectOne(`/api/daily-balances/${key}/corrections/3/paired-transactions`)
         .flush('boom', { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
       expect(textOf(fixture, '.pair-error')).toBe('A párosítás mentése nem sikerült.');
-      expect(selects(fixture)).toHaveLength(1);
-      expect(selects(fixture)[0].value).toBe('');
+      // Nothing was stored, so the listbox is still there with the choice still made.
+      expect([...selects(fixture)[0].selectedOptions].map((option) => option.value)).toEqual([
+        '7',
+        '9',
+      ]);
     });
   });
 

@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 @Service
 public class DailyBalanceService {
@@ -61,46 +62,42 @@ public class DailyBalanceService {
     }
 
     /**
-     * Marks a correction as the re-categorisation of one of the same day's transactions. Empty
+     * Sets the transactions a correction re-categorises, replacing whatever it held before. Empty
      * when the day has no stored balance or holds no such correction -- both mean the caller asked
      * about something that is not there. A transaction from another day, or a day already
      * reviewed, is a bad request instead: the target exists, the pairing asked for is not allowed.
+     * Repeats in the list collapse, since a transaction is either claimed or it is not.
      */
     @Transactional
-    public Optional<CorrectionDto> pairCorrection(LocalDate date, long correctionId, long transactionId) {
-        Optional<DailyBalance> day = repository.findByDate(date);
-        if (day.isEmpty()) {
-            return Optional.empty();
-        }
-
-        DailyBalance balance = day.get();
-        if (balance.isReviewed()) {
-            throw new IllegalArgumentException("day " + date + " is already reviewed");
-        }
-
-        Optional<Correction> correction = correctionRepository.findById(correctionId)
-                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()));
-        if (correction.isEmpty()) {
-            return Optional.empty();
-        }
-
-        Transaction transaction = transactionRepository.findById(transactionId)
-                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "transaction " + transactionId + " does not belong to " + date));
-
-        Correction paired = correction.get();
-        paired.setPairedTransaction(transaction);
-        return Optional.of(CorrectionDto.from(correctionRepository.save(paired)));
+    public Optional<CorrectionDto> setPairedTransactions(
+            LocalDate date, long correctionId, List<Long> transactionIds) {
+        return editPairings(date, correctionId, (correction, balance) -> correction.setPairedTransactions(
+                transactionIds.stream()
+                        .distinct()
+                        .map(transactionId -> transactionRepository.findById(transactionId)
+                                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
+                                .orElseThrow(() -> new IllegalArgumentException(
+                                        "transaction " + transactionId + " does not belong to " + date)))
+                        .toList()));
     }
 
     /**
-     * Drops a correction's link to its transaction, leaving the correction itself alone. Empty on
-     * the same terms as pairing, and refused on a reviewed day for the same reason -- undoing a
-     * pairing there could not be redone.
+     * Releases every transaction a correction claims in one go, leaving the correction itself in
+     * the day. Clearing one that claims nothing changes nothing rather than failing: the caller
+     * asked for a state that already holds.
      */
     @Transactional
-    public Optional<CorrectionDto> unpairCorrection(LocalDate date, long correctionId) {
+    public Optional<CorrectionDto> clearPairedTransactions(LocalDate date, long correctionId) {
+        return editPairings(date, correctionId,
+                (correction, balance) -> correction.setPairedTransactions(List.of()));
+    }
+
+    /**
+     * The checks both pairing edits share: the day has to exist and still be open, and the
+     * correction has to be one of its own.
+     */
+    private Optional<CorrectionDto> editPairings(
+            LocalDate date, long correctionId, BiConsumer<Correction, DailyBalance> edit) {
         Optional<DailyBalance> day = repository.findByDate(date);
         if (day.isEmpty()) {
             return Optional.empty();
@@ -114,7 +111,7 @@ public class DailyBalanceService {
         return correctionRepository.findById(correctionId)
                 .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
                 .map(correction -> {
-                    correction.setPairedTransaction(null);
+                    edit.accept(correction, balance);
                     return CorrectionDto.from(correctionRepository.save(correction));
                 });
     }
