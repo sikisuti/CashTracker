@@ -40,11 +40,12 @@ both the API and the compiled SPA. `src/main/resources/static/` in source contro
 `.gitkeep` — the real content is generated, never edited directly.
 
 **Package-by-feature backend**: each package under `com.cashtracker` is a vertical slice
-(`transaction`, `category`, `dailybalance`, `correction`, `legacyimport`), not a horizontal
-layer. `transaction` and `dailybalance` expose a REST controller/service; the others are
-entity+repository pairs consumed internally (by `legacyimport`, and by `dailybalance` for the
-day detail view, which reads the transaction and correction repositories to assemble
-`DayDetailsDto`). Follow this package-per-feature shape rather than introducing
+(`transaction`, `category`, `dailybalance`, `correction`, `legacyimport`, `excelimport`,
+`settings`), not a horizontal layer. `transaction`, `dailybalance` and `excelimport` expose a
+REST controller/service; the others are entity+repository pairs consumed internally (by
+`legacyimport`, by `dailybalance` for the day detail view, which reads the transaction and
+correction repositories to assemble `DayDetailsDto`, and by `excelimport` for `settings`).
+Follow this package-per-feature shape rather than introducing
 `controller`/`service`/`repository` packages.
 
 Per-day lookups of transactions and corrections go through `daily_balance_id`, not the day's
@@ -65,9 +66,14 @@ a category for a transaction/correction. All monetary amounts are `long` — who
 reasoning):
 - The datasource URL pins `?date_class=TEXT`; without it, temporal columns round-trip as epoch
   millis, which Hibernate's community `SQLiteDialect` cannot parse back.
-- Hand-written SQL date/datetime literals (seed data, manual fixes) must use full
-  `YYYY-MM-DD HH:MM:SS.ffffff` text, not a bare date — inserts through JPA entities already handle
-  this correctly.
+- Hand-written SQL date/datetime literals (seed data, manual fixes) must match what Hibernate
+  writes, character for character: `YYYY-MM-DD HH:MM:SS.fff` — three decimals, not six, and not a
+  bare date. `findByDate` and every other exact match compares the column as text, so a row seeded
+  with `.000000` is simply invisible to a lookup whose parameter renders as `.000` (verified: such
+  a row 404s from `GET /api/daily-balances/{date}` while range queries still find it). Inserts made
+  through JPA entities handle this on their own. (The comment at the top of `V1__create_schema.sql`
+  still says six decimals and is wrong, but that file is an applied migration — editing it changes
+  its Flyway checksum and fails validation on every existing database, so it has to stay as it is.)
 - For the same reason, date columns are compared as text. Range queries should use a half-open
   bound (`date >= :from AND date < :toExclusive`, i.e. Spring Data
   `…GreaterThanEqualAnd…LessThan`) rather than `BETWEEN`: a closed upper bound is only correct if
@@ -87,6 +93,46 @@ reasoning):
 category/daily-balance/transaction/correction data and reloads it inside one `@Transactional`
 call. Source transaction IDs are not globally unique across days, so correction-to-transaction
 pairing is resolved with a per-day ID map, not a global one.
+
+**Bank .xlsx import**: `excelimport` takes the bank's transaction export (`POST
+/api/transactions/import`, multipart, driven from the button at the foot of the sidebar). The
+export is not a bare table — its first rows describe the query that produced it, and the
+transactions sit under a header on sheet row 15, which `TransactionExcelParser` verifies by
+label *and* column position before reading anything. Rows booked against another account
+(the `excel-import.account-number` setting) and rows with no booking date — authorised but not
+yet booked, and due to reappear in a later export — are skipped; any other row that will not map
+fails the whole import, which is parsed in full before a single row is written. A transaction is
+filed under its **booking date**, not the time it happened, and a booking date the database holds
+no `DailyBalance` for gets one created carrying the last known balance forward — the export lists
+movements, not balances.
+
+Nothing the import touches stays `predicted` — that flag marks a day the app projected ahead, and
+an export is the bank's account of what actually happened. So a day the import creates is settled
+from the start, and when it stores anything it also clears the flag from **every** day up to and
+including the last one it wrote to, including days in between and before that the file said
+nothing about (`findByPredictedTrueAndDateLessThan`). Days after it are left alone. A settled day
+keeps whatever balance it was projected to have — the import works no balances out; what changes
+is that the figure stops being labelled a projection and the day becomes reviewable.
+
+Re-importing a file, or one overlapping an earlier import, is the normal case rather than a
+mistake — the skipped unbooked rows come back with a booking date in the next export. So
+`transactions.bank_id` stores the export's "Banki azonosító" (column 6) and the import asks
+`findStoredBankIds` once per file for the identifiers it already holds, skipping those rows and
+counting them into `ExcelImportResult.skipped`. The column is nullable and **not** unique: rows
+with no identifier — everything from the CashCounter import and everything stored before V4 — take
+no part in the comparison and are always imported, and a bank that ever reused an identifier
+should give a skipped row rather than a failed import.
+
+Unlike the rest of the backend, `ExcelImportException` messages are written in Hungarian: the
+controller hands them to the browser, which shows them verbatim in a toast.
+
+**Settings**: the `settings` table is one row per configured value, `name` and `value` both text
+(`name`/`value`, not `key`/`value` — `KEY` is reserved in SQLite). It holds what a *user of an
+installation* may want to change, as against the wiring in `application.yml`, which belongs to
+the deployment and stays there. `SettingsService` is the read side (`find`/`require`); nothing in
+the app writes a setting yet, so values are seeded and changed by migration — add a writer when a
+screen needs one. Each setting's name is declared by the feature that reads it (e.g.
+`ExcelImportService.ACCOUNT_NUMBER_SETTING`), not centrally in `settings`.
 
 **Frontend**: the UI is Hungarian-only. `LOCALE_ID` is pinned to `hu` in
 [locale.ts](frontend/src/app/locale.ts), so `DatePipe`/`CurrencyPipe` already produce Hungarian

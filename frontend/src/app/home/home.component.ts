@@ -3,15 +3,16 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  OnInit,
   afterNextRender,
   afterRenderEffect,
   computed,
+  effect,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { FORMATS } from '../locale';
+import { DataRefreshService } from '../shell/data-refresh.service';
 import { Connector, buildConnector } from './connector.util';
 import { DailyBalance } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
@@ -29,10 +30,11 @@ const MONTHS_FORWARD = 12;
   templateUrl: './home.component.html',
   styleUrl: './home.component.css',
 })
-export class HomeComponent implements OnInit {
+export class HomeComponent {
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
+  private readonly dataRefresh = inject(DataRefreshService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly today = new Date();
@@ -79,6 +81,14 @@ export class HomeComponent implements OnInit {
   private frame: number | null = null;
 
   constructor() {
+    // The first load and every reload after an import, in one place: the effect runs once on
+    // creation, which is what ngOnInit used to do, and again whenever the revision changes. The
+    // selection and the open months are signals of their own, so they survive the reload.
+    effect(() => {
+      this.dataRefresh.revision();
+      this.load();
+    });
+
     afterRenderEffect(() => {
       // Everything that can move either end of the line: the selection, the rows themselves and
       // which months are open.
@@ -89,10 +99,6 @@ export class HomeComponent implements OnInit {
     });
 
     afterNextRender(() => this.watchViewport());
-  }
-
-  ngOnInit(): void {
-    this.load();
   }
 
   protected load(): void {

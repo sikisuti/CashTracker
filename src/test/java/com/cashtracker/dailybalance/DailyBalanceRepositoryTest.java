@@ -78,7 +78,41 @@ class DailyBalanceRepositoryTest {
                 .isEqualTo(LocalDate.of(2026, 8, 19));
     }
 
+    @Test
+    void findsTheLatestDayStrictlyBeforeADate() {
+        persist(LocalDate.of(2026, 8, 25));
+        persist(LocalDate.of(2026, 8, 26));
+        persist(LocalDate.of(2026, 8, 27));
+        entityManager.flush();
+
+        assertThat(repository.findFirstByDateLessThanOrderByDateDesc(LocalDate.of(2026, 8, 27)))
+                .get()
+                .extracting(DailyBalance::getDate)
+                .isEqualTo(LocalDate.of(2026, 8, 26));
+    }
+
+    @Test
+    void collectsPredictedDaysUpToAnExclusiveBoundAndNoFurther() {
+        persist(LocalDate.of(2026, 8, 25), true);
+        persist(LocalDate.of(2026, 8, 26), false);
+        persist(LocalDate.of(2026, 8, 27), true);
+        persist(LocalDate.of(2026, 8, 28), true);
+        entityManager.flush();
+
+        List<DailyBalance> found = repository.findByPredictedTrueAndDateLessThan(LocalDate.of(2026, 8, 28));
+
+        // 26th settled already, 28th past the bound -- and the 27th is in, which is what the
+        // exclusive bound is there to guarantee whichever way SQLite renders the parameter.
+        assertThat(found).extracting(DailyBalance::getDate).containsExactlyInAnyOrder(
+                LocalDate.of(2026, 8, 25),
+                LocalDate.of(2026, 8, 27));
+    }
+
     private void persist(LocalDate date) {
-        entityManager.persist(new DailyBalance(date, 1000, false, false, false));
+        persist(date, false);
+    }
+
+    private void persist(LocalDate date, boolean predicted) {
+        entityManager.persist(new DailyBalance(date, 1000, false, predicted, false));
     }
 }

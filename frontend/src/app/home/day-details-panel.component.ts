@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { Observable, Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
+import { DataRefreshService } from '../shell/data-refresh.service';
 import { sortByCategory } from './category-sort.util';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
@@ -24,7 +25,9 @@ type RowEdit = 'pair' | 'unpair' | 'delete';
  * A day's stored rows, shown beside the month list rather than over it. The same instance serves
  * every selection, so the load is driven by an effect rather than by `ngOnInit`. It deliberately
  * reacts to the day's key and not to the entry object: that object is rebuilt whenever any
- * balance changes, and a review tick elsewhere in the list must not re-request the open day.
+ * balance changes, and a review tick elsewhere in the list must not re-request the open day. The
+ * two things that do make it load again for an unchanged day are the retry button and a
+ * {@link DataRefreshService} refresh, each a signal the effect reads for that purpose.
  */
 @Component({
   selector: 'app-day-details-panel',
@@ -40,6 +43,7 @@ export class DayDetailsPanelComponent {
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
+  private readonly dataRefresh = inject(DataRefreshService);
   /** Formats amounts outside the template, so a label built in code reads like the ones in it. */
   private readonly currency = inject(CurrencyPipe);
 
@@ -107,6 +111,9 @@ export class DayDetailsPanelComponent {
   constructor() {
     effect(() => {
       this.retries();
+      // An import can add transactions to the very day on screen, so the panel follows a refresh
+      // as it follows the retry button: another reason to run for a day whose key has not changed.
+      this.dataRefresh.revision();
       this.load(this.key(), this.hasBalance());
     });
 
@@ -158,7 +165,9 @@ export class DayDetailsPanelComponent {
     const byId = this.transactionsById();
 
     return [
-      ...(this.details()?.transactions ?? []).filter((row) => paired.has(row.id)).map((row) => row.id),
+      ...(this.details()?.transactions ?? [])
+        .filter((row) => paired.has(row.id))
+        .map((row) => row.id),
       ...correction.pairedTransactionIds.filter((id) => !byId.has(id)),
     ];
   }

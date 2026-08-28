@@ -22,6 +22,11 @@ import java.util.Arrays;
  *
  * <p>Usage: {@code java -jar cashtracker.jar --spring.profiles.active=import-legacy
  * --legacy.import.path="C:\Apps\CashCounter\data - Copy.json"}
+ *
+ * <p>The app stops once this returns rather than staying up: the same profile switches off the web
+ * server (see application.yml), so nothing holds the process open and the context closes on its
+ * own. Nothing here calls {@code System.exit} -- an import that fails throws, which fails startup
+ * and stops the app just the same, but with a non-zero exit code.
  */
 @Component
 @Profile("import-legacy")
@@ -56,6 +61,8 @@ class LegacyImportRunner implements CommandLineRunner {
         LegacyExportJson export = objectMapper.readValue(new File(path), LegacyExportJson.class);
 
         importService.importData(export);
+
+        log.info("Import complete, shutting down");
     }
 
     private void backUpDatabaseFile() throws IOException {

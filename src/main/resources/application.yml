@@ -18,6 +18,27 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+  servlet:
+    multipart:
+      # A year of exported transactions is a few hundred KB; the 1MB default would still be enough,
+      # but a spreadsheet the bank pads with styling should not be what fails an import.
+      max-file-size: 10MB
+      max-request-size: 10MB
 
 server:
   port: 8090
+
+---
+# The legacy import is a one-off job, not a server: it runs its CommandLineRunner and is done. With
+# no web server holding the process open, Spring closes the context and the JVM ends on its own
+# once the runner returns -- a graceful stop rather than a System.exit out of the middle of
+# startup. A failed import still stops the app, but by failing startup, so the exit code differs.
+#
+# It also means an import no longer needs port 8090 free, so one can be run while the app itself is
+# up. That is worth having: the port being taken used to fail the import before it read a byte.
+spring:
+  config:
+    activate:
+      on-profile: import-legacy
+  main:
+    web-application-type: none

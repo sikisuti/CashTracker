@@ -47,11 +47,26 @@ public class Transaction {
     @JoinColumn(name = "category_id")
     private Category category;
 
+    /**
+     * The bank's own identifier for this transaction, or null for one that did not come from a bank
+     * export -- everything imported from CashCounter, and everything stored before the column
+     * existed. It is what a repeated .xlsx import matches on to leave a transaction it already
+     * holds alone; a null takes no part in that, since it identifies nothing.
+     */
+    @Column(name = "bank_id")
+    private String bankId;
+
     protected Transaction() {
     }
 
+    /** A transaction with no bank identifier -- one that came from somewhere other than the bank. */
     public Transaction(DailyBalance dailyBalance, String type, LocalDateTime transactionDateTime, long amount,
             String accountNumber, String owner, String comment, Category category) {
+        this(dailyBalance, type, transactionDateTime, amount, accountNumber, owner, comment, category, null);
+    }
+
+    public Transaction(DailyBalance dailyBalance, String type, LocalDateTime transactionDateTime, long amount,
+            String accountNumber, String owner, String comment, Category category, String bankId) {
         this.dailyBalance = dailyBalance;
         this.type = type;
         this.transactionDateTime = transactionDateTime;
@@ -60,6 +75,7 @@ public class Transaction {
         this.owner = owner;
         this.comment = comment;
         this.category = category;
+        this.bankId = bankId;
     }
 
     public Long getId() {
@@ -96,5 +112,9 @@ public class Transaction {
 
     public Category getCategory() {
         return category;
+    }
+
+    public String getBankId() {
+        return bankId;
     }
 }

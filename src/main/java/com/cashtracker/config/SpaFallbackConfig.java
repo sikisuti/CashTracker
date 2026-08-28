@@ -1,5 +1,6 @@
 package com.cashtracker.config;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.web.WebProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -22,7 +23,11 @@ import java.io.IOException;
  * chance. Runs last among WebMvcConfigurers so its "/**" registration replaces the auto-configured
  * one; that means we must re-declare the default static locations ourselves, which is what
  * WebProperties supplies.
+ *
+ * Web-only, and said so explicitly: the legacy import runs the same application context with no web
+ * server at all, where WebProperties is not defined and this would fail to construct.
  */
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Configuration
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class SpaFallbackConfig implements WebMvcConfigurer {

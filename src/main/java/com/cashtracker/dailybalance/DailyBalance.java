@@ -63,6 +63,10 @@ public class DailyBalance {
         return predicted;
     }
 
+    public void setPredicted(boolean predicted) {
+        this.predicted = predicted;
+    }
+
     public boolean isReviewed() {
         return reviewed;
     }

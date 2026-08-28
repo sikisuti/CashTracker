@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LOCALE_PROVIDERS } from '../locale';
+import { DataRefreshService } from '../shell/data-refresh.service';
 import { DailyBalance } from './daily-balance.model';
 import { HomeComponent } from './home.component';
 import { toDateKey } from './month.util';
@@ -49,6 +50,20 @@ describe('HomeComponent', () => {
 
   const textOf = (fixture: { nativeElement: Element }, selector: string): string =>
     fixture.nativeElement.querySelector(selector)!.textContent!.trim();
+
+  it('should read the balances again when the app is told data changed', () => {
+    const fixture = render([balanceOn(1)]);
+
+    TestBed.inject(DataRefreshService).refresh();
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne((request) => request.url === '/api/daily-balances')
+      .flush([balanceOn(1, { balance: 999 })]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('999');
+  });
 
   it('should request exactly the twelve months either side of the current month', () => {
     const fixture = TestBed.createComponent(HomeComponent);

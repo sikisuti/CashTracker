@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LOCALE_PROVIDERS } from '../locale';
+import { DataRefreshService } from '../shell/data-refresh.service';
 import { DayDetails } from './daily-balance.model';
 import { DayDetailsPanelComponent } from './day-details-panel.component';
 import { DayEntry } from './month.model';
@@ -41,6 +42,17 @@ describe('DayDetailsPanelComponent', () => {
   });
 
   afterEach(() => httpMock.verify());
+
+  it('should request the open day again when the app is told data changed', () => {
+    const fixture = render(details());
+
+    TestBed.inject(DataRefreshService).refresh();
+    fixture.detectChanges();
+
+    // The day's key has not changed -- a refresh is one of the two things that reloads it anyway.
+    httpMock.expectOne(url).flush(details());
+    fixture.detectChanges();
+  });
 
   /** Creates the panel for a day with a stored balance and answers its one request. */
   function render(response: DayDetails): ComponentFixture<DayDetailsPanelComponent> {
@@ -502,7 +514,7 @@ describe('DayDetailsPanelComponent', () => {
     });
 
     /** Legacy rows can point at a transaction the day does not hold; it still gets a line. */
-    it('should fall back to the bare word when the paired transaction is not the day\'s', () => {
+    it("should fall back to the bare word when the paired transaction is not the day's", () => {
       const fixture = render(openDay({ corrections: [correction(4, [999])] }));
 
       expect(pairedTexts(fixture)).toEqual(['párosított']);
@@ -510,7 +522,7 @@ describe('DayDetailsPanelComponent', () => {
     });
 
     /** The nameable ones first, in the day's order, with the stray pointer after them. */
-    it('should list every pairing when only some are the day\'s', () => {
+    it("should list every pairing when only some are the day's", () => {
       const fixture = render(openDay({ corrections: [correction(4, [999, 7])] }));
 
       expect(pairedTexts(fixture)).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft`, 'párosított']);

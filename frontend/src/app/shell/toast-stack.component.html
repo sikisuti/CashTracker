@@ -1,0 +1,11 @@
+<!-- polite, not assertive: an import result is worth announcing, not worth interrupting. -->
+<div class="toasts" role="status" aria-live="polite">
+  @for (toast of toasts(); track toast.id) {
+    <div class="toast" [class.error]="toast.tone === 'error'">
+      <span class="text">{{ toast.text }}</span>
+      <button type="button" class="dismiss" aria-label="Bezárás" (click)="dismiss(toast.id)">
+        ×
+      </button>
+    </div>
+  }
+</div>

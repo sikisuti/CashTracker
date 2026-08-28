@@ -24,4 +24,43 @@
       </li>
     }
   </ul>
+
+  <!-- Pushed to the foot of the rail: importing is an occasional errand, not a place to go. -->
+  <div class="rail-footer">
+    <button
+      type="button"
+      class="import"
+      [disabled]="importing()"
+      [attr.aria-label]="importing() ? 'Importálás folyamatban' : 'Tranzakciók importálása'"
+      [title]="importing() ? 'Importálás folyamatban…' : 'Tranzakciók importálása'"
+      (click)="chooseFile()"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+      </svg>
+      <span class="label">
+        {{ importing() ? 'Importálás folyamatban…' : 'Tranzakciók importálása' }}
+      </span>
+    </button>
+
+    <!-- The picker itself. Hidden rather than absent: it is what actually opens the file dialog,
+         and it filters to .xlsx so the export is the default thing to pick. -->
+    <input
+      #fileInput
+      type="file"
+      class="file-input"
+      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      tabindex="-1"
+      aria-hidden="true"
+      (change)="importChosenFile($event)"
+    />
+  </div>
 </nav>
