@@ -23,9 +23,38 @@
         </a>
       </li>
     }
+
+    <!-- Directly under the navigation, because that is where one arrives from: a figure on the
+         month list wants explaining, and searching for it is the next thing one does. A button
+         rather than a link -- the search is a question asked and answered over the page one is
+         already on, not a place to go. -->
+    <li>
+      <button
+        type="button"
+        class="search"
+        aria-label="Keresés"
+        title="Keresés"
+        (click)="openSearch()"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m15.8 15.8 4.7 4.7" />
+        </svg>
+        <span class="label">Keresés</span>
+      </button>
+    </li>
   </ul>
 
-  <!-- Pushed to the foot of the rail: importing is an occasional errand, not a place to go. -->
+  <!-- Pushed to the foot of the rail: importing and setting up the rules that file what it brings
+       in are occasional errands, not places to go. -->
   <div class="rail-footer">
     <button
       type="button"
@@ -62,5 +91,44 @@
       aria-hidden="true"
       (change)="importChosenFile($event)"
     />
+
+    <!-- Under the import, because that is what the rules act on: a file arrives, and whatever it
+         left uncategorised is what sends one here. -->
+    <button
+      type="button"
+      class="rules"
+      aria-label="Kategória szabályok"
+      title="Kategória szabályok"
+      (click)="openRules()"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <!-- A label with its eyelet: the rules are what puts one on a transaction. -->
+        <path
+          d="M20.6 13.4 12.4 21.6a2 2 0 0 1-2.8 0l-6.6-6.6a2 2 0 0 1-.6-1.4V4a2 2 0 0 1 2-2h5.6a2 2 0 0 1 1.4.6l9.2 9.2a1.1 1.1 0 0 1 0 1.6Z"
+        />
+        <path d="M7.5 7.5h.01" />
+      </svg>
+      <span class="label">Kategória szabályok</span>
+    </button>
   </div>
 </nav>
+
+<!-- Rendered only while open, so the dialog loads the rules afresh each time rather than holding a
+     copy of a table another window may have changed. -->
+@if (rulesOpen()) {
+  <app-matching-rules-dialog (closed)="rulesOpen.set(false)" />
+}
+
+<!-- Rendered only while open, so each search starts from an empty field rather than showing the
+     hits of a question asked some pages ago. -->
+@if (searchOpen()) {
+  <app-search-dialog (closed)="searchOpen.set(false)" />
+}

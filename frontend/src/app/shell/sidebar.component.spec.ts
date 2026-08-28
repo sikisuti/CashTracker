@@ -62,6 +62,68 @@ describe('SidebarComponent', () => {
     expect(rail.lastElementChild.classList.contains('rail-footer')).toBe(true);
   });
 
+  it('should put the search button directly under the home link', () => {
+    const fixture = render();
+    const nav: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.sidebar ul li'));
+
+    // Second in the navigation list, right below the one link there is: a figure wants explaining,
+    // and searching for it is the next thing one does.
+    expect(nav).toHaveLength(2);
+    expect(nav[0].querySelector('a')!.getAttribute('aria-label')).toBe('Kezdőlap');
+    expect(nav[1].querySelector('.search')!.getAttribute('aria-label')).toBe('Keresés');
+  });
+
+  it('should open the search dialog, and only once it is asked for', () => {
+    const fixture = render();
+
+    expect(fixture.nativeElement.querySelector('.search-dialog')).toBeNull();
+
+    fixture.nativeElement.querySelector('.sidebar .search').click();
+    fixture.detectChanges();
+
+    // Nothing is searched for on opening, so the dialog makes no request of its own.
+    expect(fixture.nativeElement.querySelector('.search-dialog')).toBeTruthy();
+  });
+
+  it('should put the rules button under the import, at the foot of the rail', () => {
+    const fixture = render();
+    const footer = fixture.nativeElement.querySelector('.rail-footer');
+
+    // Below the import: a file arrives first, and what it left uncategorised is what sends one
+    // to the rules.
+    expect(footer.lastElementChild.classList.contains('rules')).toBe(true);
+    expect(footer.querySelector('.rules').getAttribute('aria-label')).toBe('Kategória szabályok');
+  });
+
+  it('should open the rules dialog, and only once it is asked for', () => {
+    const fixture = render();
+
+    expect(fixture.nativeElement.querySelector('.rules-dialog')).toBeNull();
+
+    fixture.nativeElement.querySelector('.rules').click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rules-dialog')).toBeTruthy();
+    // The dialog reads the table itself; the rail only puts it on screen.
+    httpMock.expectOne('/api/category-matching-rules').flush([]);
+    httpMock.expectOne('/api/categories').flush([]);
+  });
+
+  it('should drop the rules dialog when it reports itself closed', () => {
+    const fixture = render();
+
+    fixture.nativeElement.querySelector('.rules').click();
+    fixture.detectChanges();
+    httpMock.expectOne('/api/category-matching-rules').flush([]);
+    httpMock.expectOne('/api/categories').flush([]);
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('.rules-dialog .close').click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rules-dialog')).toBeNull();
+  });
+
   it('should offer .xlsx files by default in the picker', () => {
     expect(input(render()).getAttribute('accept')).toContain('.xlsx');
   });

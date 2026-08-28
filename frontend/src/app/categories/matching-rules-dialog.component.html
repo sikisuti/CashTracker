@@ -1,0 +1,106 @@
+<!-- Esc closes it the browser's own way; the event only tells the host to drop the component. -->
+<dialog #dialog class="rules-dialog" (cancel)="close()">
+  <header class="dialog-header">
+    <h2>Kategória szabályok</h2>
+    <button type="button" class="close" aria-label="Bezárás" (click)="close()">×</button>
+  </header>
+
+  <div class="dialog-body">
+    <!-- The order is not decoration: several keywords may occur in one comment, and the first rule
+         listed is the one that decides. Saying so is the only way the list makes sense. -->
+    <p class="hint">
+      Egy tranzakció annak a kategóriának a szabályához kerül, amelynek a kulcsszavát a megjegyzése
+      tartalmazza. Ha többre is illeszkedik, a listában elöl álló szabály dönt.
+    </p>
+
+    @if (rulesFailed()) {
+      <p class="status error rules-error">
+        A szabályok betöltése nem sikerült.
+        <button type="button" class="retry" (click)="loadRules()">Újrapróbálkozás</button>
+      </p>
+    } @else if (loadingRules()) {
+      <p class="status">Szabályok betöltése…</p>
+    } @else if (!rules().length) {
+      <p class="status empty">Még nincs egyetlen szabály sem.</p>
+    } @else {
+      <ul class="rules">
+        @for (rule of rules(); track rule.id) {
+          <li class="rule" [class.removing]="removingId() === rule.id">
+            <span class="keyword">{{ rule.keyword }}</span>
+            <span class="arrow" aria-hidden="true">→</span>
+            <span class="category">{{ rule.category }}</span>
+            <button
+              type="button"
+              class="remove"
+              [disabled]="removingId() !== null"
+              [attr.aria-label]="rule.keyword + ' szabály törlése'"
+              title="Szabály törlése"
+              (click)="remove(rule)"
+            >
+              ×
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (removeFailed()) {
+      <p class="status error remove-error">A szabály törlése nem sikerült.</p>
+    }
+  </div>
+
+  <form class="add-form" (submit)="submit($event)">
+    @if (categoriesFailed()) {
+      <p class="status error categories-error">
+        A kategóriák betöltése nem sikerült.
+        <button type="button" class="retry" (click)="loadCategories()">Újrapróbálkozás</button>
+      </p>
+    }
+
+    <div class="fields">
+      <label class="field">
+        <span class="field-label">Kulcsszó</span>
+        <input
+          class="keyword-input"
+          type="text"
+          required
+          autocomplete="off"
+          [value]="keyword()"
+          [disabled]="adding()"
+          (input)="keyword.set(value($event)); editing()"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Kategória</span>
+        <select
+          class="category-input"
+          required
+          [disabled]="adding() || loadingCategories()"
+          (change)="category.set(value($event)); editing()"
+        >
+          <option value="" [selected]="!category()" disabled>
+            {{ loadingCategories() ? 'Kategóriák betöltése…' : 'Válassz kategóriát' }}
+          </option>
+          @for (option of categories(); track option.id) {
+            <option [value]="option.name" [selected]="option.name === category()">
+              {{ option.name }}
+            </option>
+          }
+        </select>
+      </label>
+
+      <button type="submit" class="add" [disabled]="!complete() || adding()">
+        {{ adding() ? 'Mentés…' : 'Hozzáadás' }}
+      </button>
+    </div>
+
+    <!-- What the new rule did to the transactions already stored -- the reason for adding one, so
+         it is reported where it was asked for rather than left to be noticed later. -->
+    @if (addError()) {
+      <p class="status error add-error">{{ addError() }}</p>
+    } @else if (addOutcome()) {
+      <p class="status add-outcome">{{ addOutcome() }}</p>
+    }
+  </form>
+</dialog>

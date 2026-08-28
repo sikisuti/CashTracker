@@ -22,4 +22,13 @@ public interface CorrectionRepository extends JpaRepository<Correction, Long> {
     @Modifying
     @Query(value = "DELETE FROM correction_paired_transactions", nativeQuery = true)
     void deleteAllPairedTransactions();
+
+    /**
+     * Every correction, with the day it belongs to and its category already loaded -- the search's
+     * read of the whole table, in one query rather than one per distinct day and category on top.
+     * See {@code TransactionRepository#findAllWithDayAndCategory()} for why the search filters in
+     * Java rather than in SQL.
+     */
+    @Query("select c from Correction c join fetch c.dailyBalance join fetch c.category")
+    List<Correction> findAllWithDayAndCategory();
 }

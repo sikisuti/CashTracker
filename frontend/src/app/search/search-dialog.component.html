@@ -1,0 +1,97 @@
+<!-- Esc closes it the browser's own way; the event only tells the host to drop the component. -->
+<dialog #dialog class="search-dialog" (cancel)="close()">
+  <header class="dialog-header">
+    <h2>Keresés</h2>
+    <button type="button" class="close" aria-label="Bezárás" (click)="close()">×</button>
+  </header>
+
+  <form class="search-form" (submit)="submit($event)">
+    <label class="field">
+      <span class="field-label">Keresett szöveg</span>
+      <input
+        #field
+        class="text-input"
+        type="search"
+        required
+        autocomplete="off"
+        [value]="text()"
+        [disabled]="searching()"
+        (input)="text.set(value($event))"
+      />
+    </label>
+
+    <button type="submit" class="search" [disabled]="!complete() || searching()">
+      {{ searching() ? 'Keresés…' : 'Keresés' }}
+    </button>
+  </form>
+
+  <!-- What is searched, said once: the owner is not shown as a column of its own on any other
+       screen, so that it counts here is worth knowing before one gives up on a word. -->
+  <p class="hint">
+    A tranzakciók megjegyzésében és partnerében, a korrekciók megjegyzésében keres, kis- és
+    nagybetűre érzéketlenül.
+  </p>
+
+  <div class="results">
+    @if (failed()) {
+      <p class="status error search-error">
+        A keresés nem sikerült.
+        <button type="button" class="retry" (click)="submit($event)">Újrapróbálkozás</button>
+      </p>
+    } @else if (searching()) {
+      <p class="status">Keresés…</p>
+    } @else if (searched(); as term) {
+      @if (hits().length) {
+        <table class="hits">
+          <thead>
+            <tr>
+              <th scope="col" class="date">Dátum</th>
+              <th scope="col" class="kind">Típus</th>
+              <th scope="col" class="what">Megjegyzés</th>
+              <th scope="col" class="category">Kategória</th>
+              <th scope="col" class="amount">Összeg</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- The two kinds share an id space each, so neither id alone identifies a row. -->
+            @for (hit of hits(); track hit.kind + '-' + hit.id) {
+              <tr class="hit" [class.correction]="hit.kind === 'CORRECTION'">
+                <td class="date">{{ hit.date | date: formats.date }}</td>
+                <!-- Both kinds say which they are, rather than only the rarer one being marked:
+                     the list mixes two tables one would otherwise have to tell apart by guessing
+                     from what a row happens to be missing. -->
+                <td class="kind">
+                  @if (hit.kind === 'CORRECTION') {
+                    <span class="badge correction-badge">korrekció</span>
+                  } @else {
+                    <span class="badge transaction-badge">tranzakció</span>
+                  }
+                </td>
+                <td class="what">
+                  <span class="comment">{{ hit.comment }}</span>
+                  <!-- Under the comment rather than in a column: a correction has none, and an
+                       empty column on every other row would be more noticeable than useful. -->
+                  @if (hit.owner) {
+                    <span class="owner">{{ hit.owner }}</span>
+                  }
+                </td>
+                <td class="category">
+                  @if (hit.category) {
+                    {{ hit.category }}
+                  } @else {
+                    <span class="uncategorised">nincs kategória</span>
+                  }
+                </td>
+                <td class="amount">
+                  {{ hit.amount | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p class="status empty">Nincs találat erre: „{{ term }}”.</p>
+      }
+    }
+  </div>
+</dialog>

@@ -1,5 +1,6 @@
 package com.cashtracker.excelimport;
 
+import com.cashtracker.category.CategoryMatcher;
 import com.cashtracker.dailybalance.DailyBalance;
 import com.cashtracker.dailybalance.DailyBalanceRepository;
 import com.cashtracker.settings.MissingSettingException;
@@ -42,13 +43,15 @@ public class ExcelImportService {
 
     private final TransactionExcelParser parser;
     private final SettingsService settings;
+    private final CategoryMatcher categoryMatcher;
     private final TransactionRepository transactionRepository;
     private final DailyBalanceRepository dailyBalanceRepository;
 
-    ExcelImportService(TransactionExcelParser parser, SettingsService settings,
+    ExcelImportService(TransactionExcelParser parser, SettingsService settings, CategoryMatcher categoryMatcher,
             TransactionRepository transactionRepository, DailyBalanceRepository dailyBalanceRepository) {
         this.parser = parser;
         this.settings = settings;
+        this.categoryMatcher = categoryMatcher;
         this.transactionRepository = transactionRepository;
         this.dailyBalanceRepository = dailyBalanceRepository;
     }
@@ -63,6 +66,9 @@ public class ExcelImportService {
     public ExcelImportResult importTransactions(InputStream input) {
         List<ImportedRow> rows = parser.parse(input, accountNumber());
         Set<String> alreadyStored = storedBankIdsAmong(rows);
+        // Read once for the whole file rather than per row: there are few rules, and they cannot
+        // change while this transaction runs.
+        CategoryMatcher.Rules rules = categoryMatcher.load();
 
         // One lookup per day rather than per row: an export is a handful of days holding many
         // transactions each, and a day created for the first of them has to be reused by the rest.
@@ -88,10 +94,12 @@ public class ExcelImportService {
                     row.accountNumber(),
                     row.owner(),
                     row.comment(),
-                    // Uncategorised: the export's own "Tranzakció kategória" is the bank's
-                    // vocabulary, not this app's, so categorising an imported row stays a manual
-                    // edit made from the day panel.
-                    null,
+                    // Filed by the app's own matching rules -- not by the export's "Tranzakció
+                    // kategória", which is the bank's vocabulary and not this app's. The comment is
+                    // searched first and the counterparty's name after it, so the name files only
+                    // the rows the comment left unfiled. A row neither matches stays uncategorised,
+                    // to be filed by hand from the day panel.
+                    rules.firstMatch(row.comment(), row.owner()),
                     row.bankId()));
             imported++;
         }

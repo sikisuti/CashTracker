@@ -2,6 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { MatchingRulesDialogComponent } from '../categories/matching-rules-dialog.component';
+import { SearchDialogComponent } from '../search/search-dialog.component';
 import {
   TransactionImportResult,
   TransactionImportService,
@@ -12,7 +14,7 @@ import { ToastService } from './toast.service';
 
 @Component({
   selector: 'app-sidebar',
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink, RouterLinkActive, MatchingRulesDialogComponent, SearchDialogComponent],
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.css',
 })
@@ -23,11 +25,6 @@ export class SidebarComponent {
       label: 'Kezdőlap',
       iconPath: 'M3 9.6 12 3l9 6.6V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.6Z',
     },
-    {
-      route: '/transactions',
-      label: 'Tranzakciók',
-      iconPath: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
-    },
   ];
 
   private readonly importService = inject(TransactionImportService);
@@ -35,6 +32,20 @@ export class SidebarComponent {
   private readonly dataRefresh = inject(DataRefreshService);
 
   protected readonly importing = signal(false);
+
+  /**
+   * Whether the matching-rules dialog is up. Held here rather than routed to: the rail is on every
+   * page and part of none of them, and editing the rules is an errand that ends by going back to
+   * whatever page one was reading.
+   */
+  protected readonly rulesOpen = signal(false);
+
+  /**
+   * Whether the search dialog is up. Held here for the same reason as the rules: the rail is on
+   * every page and part of none of them, and a search ends by going back to whatever one was
+   * reading with the answer in hand.
+   */
+  protected readonly searchOpen = signal(false);
 
   /** The real file input, kept out of sight so the rail button can stand in for it. */
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
@@ -47,6 +58,14 @@ export class SidebarComponent {
 
   protected chooseFile(): void {
     this.fileInput()?.nativeElement.click();
+  }
+
+  protected openRules(): void {
+    this.rulesOpen.set(true);
+  }
+
+  protected openSearch(): void {
+    this.searchOpen.set(true);
   }
 
   /**

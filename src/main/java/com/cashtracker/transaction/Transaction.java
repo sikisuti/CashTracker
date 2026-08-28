@@ -114,6 +114,14 @@ public class Transaction {
         return category;
     }
 
+    /**
+     * Files this transaction under a category. Used when a matching rule added after the fact
+     * reaches back over the transactions an earlier import left uncategorised.
+     */
+    public void setCategory(Category category) {
+        this.category = category;
+    }
+
     public String getBankId() {
         return bankId;
     }

@@ -56,8 +56,10 @@ date, so those queries never have to compare SQLite's text-stored date column (s
 end-of-day balance and whether it was predicted/manually set/reviewed). A `Correction` represents
 a manual balance adjustment that can optionally be paired with a `Transaction`
 (`pairedTransactionId`) to mark it as a re-categorization of that transaction rather than a new
-amount. `Category` has a one-to-many set of `CategoryMatchingRule` keywords, used to auto-suggest
-a category for a transaction/correction. All monetary amounts are `long` — whole-unit currency
+amount. `Category` has a one-to-many set of `CategoryMatchingRule` keywords: text containing a
+rule's keyword belongs to that rule's category. `CategoryMatcher` is the one implementation of
+that rule — the .xlsx import files each row by it — and it takes several texts to search, since a
+transaction offers more than one. All monetary amounts are `long` — whole-unit currency
 (HUF), no decimal/cents handling.
 
 **SQLite via JPA — non-obvious constraints** (see comments in
@@ -101,10 +103,22 @@ transactions sit under a header on sheet row 15, which `TransactionExcelParser` 
 label *and* column position before reading anything. Rows booked against another account
 (the `excel-import.account-number` setting) and rows with no booking date — authorised but not
 yet booked, and due to reappear in a later export — are skipped; any other row that will not map
-fails the whole import, which is parsed in full before a single row is written. A transaction is
-filed under its **booking date**, not the time it happened, and a booking date the database holds
-no `DailyBalance` for gets one created carrying the last known balance forward — the export lists
-movements, not balances.
+fails the whole import, which is parsed in full before a single row is written.
+
+A row is filed by `category_matching_rules` on two of its fields: its **comment** first and, only
+for the rows the comment leaves unfiled, the **counterparty's name**
+(`CategoryMatcher.Rules#firstMatch`, matched case-insensitively, rules read once per file and
+tried oldest first — insertion order is what "first" means, since that is the order a person
+editing the table can predict). Precedence is the field's, not the rule's: every rule is offered
+the comment before any is offered the name, so searching the name as well only ever files rows
+that had no category, and never re-files one the comment already decided. A row neither field
+matches is left uncategorised, to be filed by hand from the day panel. The export's own
+"Tranzakció kategória" column is deliberately ignored — it is the bank's vocabulary, not this
+app's.
+
+A transaction is filed under its **booking date**, not the time it happened, and a booking date
+the database holds no `DailyBalance` for gets one created carrying the last known balance forward
+— the export lists movements, not balances.
 
 Nothing the import touches stays `predicted` — that flag marks a day the app projected ahead, and
 an export is the bank's account of what actually happened. So a day the import creates is settled

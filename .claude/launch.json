@@ -6,6 +6,15 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["start", "--prefix", "frontend"],
       "port": 4200
+    },
+    {
+      "name": "cashtracker-preview",
+      "runtimeExecutable": "mvn",
+      "runtimeArgs": [
+        "spring-boot:run",
+        "-Dspring-boot.run.jvmArguments=-Dserver.port=8091 -Dspring.datasource.url=jdbc:sqlite:target/preview.db?date_class=TEXT"
+      ],
+      "port": 8091
     }
   ]
 }

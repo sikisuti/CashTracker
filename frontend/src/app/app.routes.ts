@@ -7,11 +7,5 @@ export const routes: Routes = [
     title: 'Kezdőlap',
     loadComponent: () => import('./home/home.component').then((m) => m.HomeComponent),
   },
-  {
-    path: 'transactions',
-    title: 'Tranzakciók',
-    loadComponent: () =>
-      import('./transactions/transaction-list.component').then((m) => m.TransactionListComponent),
-  },
   { path: '**', redirectTo: 'home' },
 ];

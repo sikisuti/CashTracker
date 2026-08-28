@@ -1,5 +1,8 @@
 package com.cashtracker.excelimport;
 
+import com.cashtracker.category.Category;
+import com.cashtracker.category.CategoryMatcher;
+import com.cashtracker.category.CategoryMatchingRule;
 import com.cashtracker.dailybalance.DailyBalance;
 import com.cashtracker.dailybalance.DailyBalanceRepository;
 import com.cashtracker.settings.MissingSettingException;
@@ -37,6 +40,9 @@ class ExcelImportServiceTest {
 
     @Mock
     private SettingsService settings;
+
+    @Mock
+    private CategoryMatcher categoryMatcher;
 
     @Mock
     private TransactionRepository transactionRepository;
@@ -105,7 +111,55 @@ class ExcelImportServiceTest {
     }
 
     @Test
-    void leavesImportedTransactionsUncategorised() {
+    void filesAnImportedTransactionUnderTheCategoryItsCommentMatches() {
+        Category groceries = new Category("Bevásárlás");
+        configuredWithRuleMatching(groceries);
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE))
+                .thenReturn(Optional.of(new DailyBalance(DATE, 4818549, false, false, false)));
+
+        service.importTransactions(input());
+
+        // ROW's comment is "kenyér", which is the keyword the rule above carries.
+        assertThat(savedTransaction().getCategory()).isSameAs(groceries);
+    }
+
+    @Test
+    void filesATransactionByTheCounterpartyNameWhenTheCommentMatchesNothing() {
+        Category groceries = new Category("Bevásárlás");
+        givenRuleMatching(groceries, "SARKI PÉKSÉG");
+        when(settings.require(ExcelImportService.ACCOUNT_NUMBER_SETTING)).thenReturn(OUR_ACCOUNT);
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE))
+                .thenReturn(Optional.of(new DailyBalance(DATE, 4818549, false, false, false)));
+
+        service.importTransactions(input());
+
+        // ROW's comment is "kenyér", which no rule matches; its owner is "SARKI PÉKSÉG".
+        assertThat(savedTransaction().getCategory()).isSameAs(groceries);
+    }
+
+    @Test
+    void letsTheCommentDecideWhenTheNameWouldFileTheRowElsewhere() {
+        Category groceries = new Category("Bevásárlás");
+        Category other = new Category("Egyéb");
+        when(settings.require(ExcelImportService.ACCOUNT_NUMBER_SETTING)).thenReturn(OUR_ACCOUNT);
+        // The name's rule comes first, and the comment still wins: adding the name to the search
+        // must not re-file a transaction the comment alone already filed.
+        when(categoryMatcher.load()).thenReturn(new CategoryMatcher.Rules(List.of(
+                new CategoryMatchingRule(other, "SARKI PÉKSÉG"),
+                new CategoryMatchingRule(groceries, "kenyér"))));
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE))
+                .thenReturn(Optional.of(new DailyBalance(DATE, 4818549, false, false, false)));
+
+        service.importTransactions(input());
+
+        assertThat(savedTransaction().getCategory()).isSameAs(groceries);
+    }
+
+    @Test
+    void leavesATransactionNoRuleMatchesUncategorised() {
         configured();
         when(parser.parse(any(), any())).thenReturn(List.of(ROW));
         when(dailyBalanceRepository.findByDate(DATE))
@@ -114,6 +168,18 @@ class ExcelImportServiceTest {
         service.importTransactions(input());
 
         assertThat(savedTransaction().getCategory()).isNull();
+    }
+
+    @Test
+    void readsTheMatchingRulesOnceForTheWholeFile() {
+        configuredWithRuleMatching(new Category("Bevásárlás"));
+        when(parser.parse(any(), any())).thenReturn(List.of(row("a"), row("b"), row("c")));
+        when(dailyBalanceRepository.findByDate(DATE))
+                .thenReturn(Optional.of(new DailyBalance(DATE, 4818549, false, false, false)));
+
+        service.importTransactions(input());
+
+        verify(categoryMatcher).load();
     }
 
     @Test
@@ -291,6 +357,18 @@ class ExcelImportServiceTest {
 
     private void configured() {
         when(settings.require(ExcelImportService.ACCOUNT_NUMBER_SETTING)).thenReturn(OUR_ACCOUNT);
+        when(categoryMatcher.load()).thenReturn(new CategoryMatcher.Rules(List.of()));
+    }
+
+    /** As {@link #configured()}, but with rules that file everything under {@code category}. */
+    private void configuredWithRuleMatching(Category category) {
+        when(settings.require(ExcelImportService.ACCOUNT_NUMBER_SETTING)).thenReturn(OUR_ACCOUNT);
+        givenRuleMatching(category, "kenyér");
+    }
+
+    private void givenRuleMatching(Category category, String keyword) {
+        when(categoryMatcher.load()).thenReturn(new CategoryMatcher.Rules(
+                List.of(new CategoryMatchingRule(category, keyword))));
     }
 
     private Transaction savedTransaction() {
