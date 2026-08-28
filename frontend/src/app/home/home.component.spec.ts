@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LOCALE_PROVIDERS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
+import { CorrectionDragService } from './correction-drag.service';
 import { DailyBalance } from './daily-balance.model';
 import { HomeComponent } from './home.component';
 import { toDateKey } from './month.util';
@@ -411,5 +412,131 @@ describe('HomeComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.status.error')).toBeNull();
+  });
+
+  describe('dropping a correction on a day', () => {
+    /** The day the correction is dragged out of; every drop below lands on another one. */
+    const from = balanceOn(1);
+
+    const dragCorrection = (): void =>
+      TestBed.inject(CorrectionDragService).start({ id: 3, fromKey: from.date });
+
+    const rowOf = (fixture: ComponentFixture<HomeComponent>, day: number): HTMLElement =>
+      fixture.nativeElement.querySelectorAll('.day-list .day')[day - 1];
+
+    /** jsdom has no DragEvent, and the handlers only ask of one what a plain event already has. */
+    const dragOver = (row: HTMLElement): Event => {
+      const event = new Event('dragover', { cancelable: true });
+      row.dispatchEvent(event);
+
+      return event;
+    };
+
+    /** Drags the correction over a day and drops it there, as a pointer crossing the row would. */
+    const dropOn = (fixture: ComponentFixture<HomeComponent>, day: number): void => {
+      dragOver(rowOf(fixture, day));
+      fixture.detectChanges();
+
+      rowOf(fixture, day).dispatchEvent(new Event('drop', { cancelable: true }));
+      fixture.detectChanges();
+    };
+
+    /** A row the browser is allowed to drop on is one whose dragover was cancelled. */
+    it('should take a correction on a stored day that is still open', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection();
+
+      expect(dragOver(rowOf(fixture, 2)).defaultPrevented).toBe(true);
+
+      fixture.detectChanges();
+      expect(rowOf(fixture, 2).classList.contains('droppable')).toBe(true);
+      expect(rowOf(fixture, 2).classList.contains('drop-target')).toBe(true);
+    });
+
+    it('should refuse the day the correction already sits on', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection();
+
+      expect(dragOver(rowOf(fixture, 1)).defaultPrevented).toBe(false);
+
+      fixture.detectChanges();
+      expect(rowOf(fixture, 1).classList.contains('droppable')).toBe(false);
+    });
+
+    /** A settled day takes no edit to its corrections, and a day with no row has none to take. */
+    it('should refuse a reviewed day and a day the database has no row for', () => {
+      const fixture = render([from, balanceOn(2, { reviewed: true })]);
+      dragCorrection();
+
+      expect(dragOver(rowOf(fixture, 2)).defaultPrevented).toBe(false);
+      expect(dragOver(rowOf(fixture, 3)).defaultPrevented).toBe(false);
+    });
+
+    it('should mark nothing droppable while no correction is being dragged', () => {
+      const fixture = render([from, balanceOn(2)]);
+
+      expect(dragOver(rowOf(fixture, 2)).defaultPrevented).toBe(false);
+
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelectorAll('.day-list .day.droppable')).toHaveLength(0);
+    });
+
+    it('should file the correction under the day it was dropped on', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection();
+
+      dropOn(fixture, 2);
+
+      const request = httpMock.expectOne(`/api/daily-balances/${from.date}/corrections/3/day`);
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ date: balanceOn(2).date });
+    });
+
+    /** The panel showing the day it left reads this, and only then stops listing the row. */
+    it('should report the move only once it is stored', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection();
+      dropOn(fixture, 2);
+
+      const drag = TestBed.inject(CorrectionDragService);
+      expect(drag.movedAway()).toBeNull();
+
+      httpMock.expectOne(`/api/daily-balances/${from.date}/corrections/3/day`).flush({
+        id: 3,
+        category: 'Élelmiszer',
+        comment: 'készpénz',
+        amount: -500,
+        onlyMove: false,
+        pairedTransactionIds: [],
+      });
+      fixture.detectChanges();
+
+      expect(drag.movedAway()).toEqual({ id: 3, fromKey: from.date });
+      // The drag is over as soon as the row was let go, whatever the answer turns out to be.
+      expect(drag.dragged()).toBeNull();
+    });
+
+    it('should say so in Hungarian when the move fails, leaving the correction where it is', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection();
+      dropOn(fixture, 2);
+
+      httpMock
+        .expectOne(`/api/daily-balances/${from.date}/corrections/3/day`)
+        .flush('boom', { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.move-error')).toContain('nem sikerült');
+      expect(TestBed.inject(CorrectionDragService).movedAway()).toBeNull();
+    });
+
+    it('should store nothing when the row is dropped on a day that refuses it', () => {
+      const fixture = render([from, balanceOn(2, { reviewed: true })]);
+      dragCorrection();
+
+      dropOn(fixture, 2);
+
+      httpMock.expectNone(`/api/daily-balances/${from.date}/corrections/3/day`);
+    });
   });
 });

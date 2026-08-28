@@ -116,7 +116,7 @@ public class DailyBalanceService {
     @Transactional
     public Optional<CorrectionDto> setPairedTransactions(
             LocalDate date, long correctionId, List<Long> transactionIds) {
-        return editPairings(date, correctionId, (correction, balance) -> correction.setPairedTransactions(
+        return editCorrection(date, correctionId, (correction, balance) -> correction.setPairedTransactions(
                 transactionIds.stream()
                         .distinct()
                         .map(transactionId -> transactionRepository.findById(transactionId)
@@ -134,15 +134,49 @@ public class DailyBalanceService {
      */
     @Transactional
     public Optional<CorrectionDto> clearPairedTransactions(LocalDate date, long correctionId) {
-        return editPairings(date, correctionId,
+        return editCorrection(date, correctionId,
                 (correction, balance) -> correction.setPairedTransactions(List.of()));
     }
 
     /**
-     * The checks both pairing edits share: the day has to exist and still be open, and the
-     * correction has to be one of its own.
+     * Moves a correction to another day, returning it as it was stored there. Empty when the day
+     * has no stored balance or holds no such correction, as for every other edit addressed at one:
+     * the caller asked about something that is not there.
+     *
+     * <p>Everything else the move can fall foul of is a bad request -- the correction is there,
+     * and the move asked for is not one it can make. A target day with no stored balance is one
+     * such: the target is named in the body rather than in the path, so a target that is not there
+     * makes the request wrong rather than the correction missing. Either day being reviewed is
+     * another. So is a correction that re-categorises transactions: its pairings are the source
+     * day's rows, and a correction may claim none but its own day's, so moving it would have to
+     * drag them along or release them behind the caller's back. The panel offers the drag on
+     * unpaired rows only; this is the same rule where it cannot be got round.
+     *
+     * <p>Moving a correction to the day it already sits on changes nothing rather than failing:
+     * the caller asked for a state that already holds.
      */
-    private Optional<CorrectionDto> editPairings(
+    @Transactional
+    public Optional<CorrectionDto> moveCorrection(LocalDate date, long correctionId, LocalDate targetDate) {
+        return editCorrection(date, correctionId, (correction, balance) -> {
+            if (targetDate.equals(date)) {
+                return;
+            }
+
+            if (!correction.getPairedTransactions().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "correction " + correctionId + " re-categorises transactions of " + date);
+            }
+
+            correction.moveTo(openDay(targetDate).orElseThrow(
+                    () -> new IllegalArgumentException("no daily balance on " + targetDate)));
+        });
+    }
+
+    /**
+     * The checks every edit to one stored correction shares: the day has to exist and still be
+     * open, and the correction has to be one of its own.
+     */
+    private Optional<CorrectionDto> editCorrection(
             LocalDate date, long correctionId, BiConsumer<Correction, DailyBalance> edit) {
         return openDay(date).flatMap(balance -> correctionRepository.findById(correctionId)
                 .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))

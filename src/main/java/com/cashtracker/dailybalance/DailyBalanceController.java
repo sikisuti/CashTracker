@@ -130,6 +130,25 @@ public class DailyBalanceController {
         return ResponseEntity.of(service.clearPairedTransactions(date, correctionId));
     }
 
+    /**
+     * Files a correction under another day, returning it as it was stored there; 404 if the day or
+     * the correction is not there, 400 if the target day has no stored balance, either day is
+     * already reviewed, or the correction re-categorises transactions. A PUT of the day the
+     * correction belongs to rather than a PATCH of the correction: one field is what a move
+     * changes, and naming it in the path is what lets the body be a bare date.
+     */
+    @PutMapping("/{date}/corrections/{correctionId}/day")
+    public ResponseEntity<CorrectionDto> moveCorrection(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable long correctionId,
+            @RequestBody MoveCorrectionRequest request) {
+        if (request.date() == null) {
+            throw new IllegalArgumentException("'date' is required");
+        }
+
+        return ResponseEntity.of(service.moveCorrection(date, correctionId, request.date()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public String handleInvalidRequest(IllegalArgumentException exception) {

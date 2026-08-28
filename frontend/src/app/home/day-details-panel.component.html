@@ -75,6 +75,9 @@
           <table class="detail-table corrections">
             <thead>
               <tr>
+                <!-- The drag handles' column: headed by nothing, like the actions column at the
+                     other end of the row. -->
+                <th scope="col" class="grip" aria-label="Áthelyezés"></th>
                 <th scope="col" class="category">Kategória</th>
                 <th scope="col" class="what">Megjegyzés</th>
                 <th scope="col" class="marks">Jelölés</th>
@@ -88,7 +91,37 @@
               @for (correction of sortedCorrections(); track correction.id) {
                 <!-- Unpaired: an adjustment standing on its own rather than re-categorising a
                        transaction, so it is the one worth a second look. -->
-                <tr [class.unpaired]="!correction.pairedTransactionIds.length">
+                <tr #row [class.unpaired]="!correction.pairedTransactionIds.length">
+                  <!-- The grip is what is draggable, not the row: the row holds a listbox, and a
+                       drag begun inside that would fight with choosing options in it. -->
+                  <td class="grip">
+                    @if (canMove(correction)) {
+                      <span
+                        class="drag-handle"
+                        draggable="true"
+                        role="button"
+                        [attr.aria-label]="'Áthelyezés másik napra – ' + correction.comment"
+                        title="Húzd egy másik napra a hónaplistában"
+                        (dragstart)="startMove(correction, row, $event)"
+                        (dragend)="endMove()"
+                      >
+                        <!-- Six dots: the grip a row is picked up by, everywhere it is drawn. -->
+                        <svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <circle cx="9" cy="6" r="1.6" />
+                          <circle cx="15" cy="6" r="1.6" />
+                          <circle cx="9" cy="12" r="1.6" />
+                          <circle cx="15" cy="12" r="1.6" />
+                          <circle cx="9" cy="18" r="1.6" />
+                          <circle cx="15" cy="18" r="1.6" />
+                        </svg>
+                      </span>
+                    }
+                  </td>
                   <td class="category" [title]="correction.category">
                     @if (correction.category.trim(); as category) {
                       {{ category }}

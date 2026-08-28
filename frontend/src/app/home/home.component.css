@@ -280,6 +280,20 @@
   color: var(--accent);
 }
 
+/* While a correction is being dragged: the days that will take it are dashed, and the one under
+   the pointer is filled in. Only these rows are marked, so what the list shows during a drag is
+   exactly where the row may land -- a settled day, or one with no balance to count it against,
+   stays as it was and refuses the drop. */
+.day-list .day.droppable {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+}
+
+.day-list .day.drop-target {
+  outline-style: solid;
+  background-color: var(--accent-soft);
+}
+
 /* Hover tints whatever the row already is rather than replacing it, so the weekend grey and the
    reviewed green stay readable underneath. */
 .day:hover {

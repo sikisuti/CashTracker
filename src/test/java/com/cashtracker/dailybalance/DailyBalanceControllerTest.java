@@ -288,4 +288,46 @@ class DailyBalanceControllerTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest());
     }
+
+    private static final String DAY_OF_CORRECTION = "/api/daily-balances/2026-08-19/corrections/3/day";
+    private static final LocalDate TARGET = LocalDate.of(2026, 8, 22);
+
+    @Test
+    void movesACorrectionToTheDayNamedInTheBody() throws Exception {
+        when(service.moveCorrection(DATE, 3L, TARGET)).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())));
+
+        mockMvc.perform(put(DAY_OF_CORRECTION).contentType(APPLICATION_JSON).content("{\"date\":\"2026-08-22\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(3))
+                .andExpect(jsonPath("$.amount").value(-500));
+
+        verify(service).moveCorrection(DATE, 3L, TARGET);
+    }
+
+    @Test
+    void reportsNotFoundWhenMovingACorrectionThatIsNotThere() throws Exception {
+        when(service.moveCorrection(DATE, 3L, TARGET)).thenReturn(Optional.empty());
+
+        mockMvc.perform(put(DAY_OF_CORRECTION).contentType(APPLICATION_JSON).content("{\"date\":\"2026-08-22\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    /** A paired correction, a settled day, a day with no balance to drop it on -- all bad requests. */
+    @Test
+    void reportsBadRequestWhenTheMoveIsNotAllowed() throws Exception {
+        when(service.moveCorrection(DATE, 3L, TARGET)).thenThrow(new IllegalArgumentException("paired"));
+
+        mockMvc.perform(put(DAY_OF_CORRECTION).contentType(APPLICATION_JSON).content("{\"date\":\"2026-08-22\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** An omitted date must not be read as the day in the path, which would store nothing at all. */
+    @Test
+    void rejectsAMoveWithoutATargetDayAsBadRequest() throws Exception {
+        mockMvc.perform(put(DAY_OF_CORRECTION).contentType(APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).moveCorrection(any(), anyLong(), any());
+    }
 }

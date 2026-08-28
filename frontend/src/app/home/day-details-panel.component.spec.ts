@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LOCALE_PROVIDERS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
+import { CorrectionDragService } from './correction-drag.service';
 import { DayDetails } from './daily-balance.model';
 import { DayDetailsPanelComponent } from './day-details-panel.component';
 import { DayEntry } from './month.model';
@@ -236,10 +237,11 @@ describe('DayDetailsPanelComponent', () => {
       }),
     );
 
-    const cells = fixture.nativeElement.querySelectorAll('.corrections tbody td');
-    expect(cells[0].textContent.trim()).toBe('Élelmiszer');
-    expect(cells[1].textContent.trim()).toBe('készpénz');
-    expect(cells[3].textContent.trim()).toBe(`-500${NBSP}Ft`);
+    // Named cells rather than counted ones: the row leads with a drag handle and ends with a
+    // delete button, neither of which this is about.
+    expect(textOf(fixture, '.corrections tbody td.category')).toBe('Élelmiszer');
+    expect(textOf(fixture, '.corrections tbody td.what')).toBe('készpénz');
+    expect(textOf(fixture, '.corrections tbody td.amount')).toBe(`-500${NBSP}Ft`);
 
     // The badges are the row's own column, so the comment cell holds nothing but the comment.
     const flags = fixture.nativeElement.querySelectorAll('.corrections tbody .marks .flag');
@@ -819,6 +821,163 @@ describe('DayDetailsPanelComponent', () => {
       expect(deleteButtons(fixture)[1].hasAttribute('disabled')).toBe(false);
 
       httpMock.expectOne(urlOf(3)).flush(null, { status: 204, statusText: 'No Content' });
+    });
+  });
+
+  describe('dragging a correction to another day', () => {
+    const correction = (id: number, pairedTransactionIds: number[] = []) => ({
+      id,
+      category: 'Élelmiszer',
+      comment: `korrekció ${id}`,
+      amount: -500,
+      onlyMove: false,
+      pairedTransactionIds,
+    });
+
+    const openDay = (overrides: Partial<DayDetails> = {}) =>
+      details({
+        balance: {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: false,
+        },
+        corrections: [correction(3), correction(4, [7])],
+        ...overrides,
+      });
+
+    const handles = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('.corrections .drag-handle'),
+    ];
+
+    const commentTexts = (fixture: ComponentFixture<DayDetailsPanelComponent>): string[] =>
+      [...fixture.nativeElement.querySelectorAll('.corrections tbody .comment')].map(
+        (row: Element) => row.textContent!.trim(),
+      );
+
+    /** jsdom carries no DataTransfer, so the drag is given one that records what it is handed. */
+    const dragEvent = (type: string) => {
+      const transfer = {
+        effectAllowed: '',
+        written: new Map<string, string>(),
+        image: null as Element | null,
+        setData(kind: string, value: string) {
+          this.written.set(kind, value);
+        },
+        setDragImage(image: Element) {
+          this.image = image;
+        },
+      };
+      const event = new Event(type);
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+
+      return { event, transfer };
+    };
+
+    /** Picks the first movable row up, and returns what the drag was handed. */
+    const pickUp = (fixture: ComponentFixture<DayDetailsPanelComponent>) => {
+      const { event, transfer } = dragEvent('dragstart');
+      handles(fixture)[0].dispatchEvent(event);
+      fixture.detectChanges();
+
+      return transfer;
+    };
+
+    /** A pairing points at this day's transactions, and those do not travel with the row. */
+    it('should offer a handle only on the corrections that claim nothing', () => {
+      const fixture = render(openDay());
+
+      const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr');
+      expect(rows[0].querySelector('.drag-handle')).not.toBeNull();
+      expect(rows[1].querySelector('.drag-handle')).toBeNull();
+    });
+
+    it('should offer no handle on a reviewed day', () => {
+      const fixture = render(
+        openDay({
+          balance: {
+            date: key,
+            balance: 4818549,
+            balanceSetManually: false,
+            predicted: false,
+            reviewed: true,
+          },
+        }),
+      );
+
+      expect(handles(fixture)).toHaveLength(0);
+    });
+
+    it('should keep the column on the rows that cannot be moved', () => {
+      const fixture = render(openDay());
+
+      const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr');
+      expect([...rows[1].children].map((cell: Element) => cell.className)).toEqual(
+        [...rows[0].children].map((cell: Element) => cell.className),
+      );
+    });
+
+    it('should label the handle in Hungarian, named for the row it moves', () => {
+      const fixture = render(openDay());
+
+      expect(handles(fixture)[0].getAttribute('aria-label')).toBe(
+        'Áthelyezés másik napra – korrekció 3',
+      );
+    });
+
+    /** The month list is at the other end of the drag, and this is what it reads. */
+    it('should name the correction and the day it is leaving', () => {
+      const fixture = render(openDay());
+
+      pickUp(fixture);
+
+      expect(TestBed.inject(CorrectionDragService).dragged()).toEqual({ id: 3, fromKey: key });
+    });
+
+    it('should drag the whole row rather than the grip it was grabbed by', () => {
+      const fixture = render(openDay());
+
+      const transfer = pickUp(fixture);
+
+      expect(transfer.effectAllowed).toBe('move');
+      expect(transfer.image).toBe(fixture.nativeElement.querySelector('.corrections tbody tr'));
+    });
+
+    /** Firefox starts no drag at all unless the transfer is written to. */
+    it('should write the row to the transfer', () => {
+      const fixture = render(openDay());
+
+      expect(pickUp(fixture).written.get('text/plain')).toBe('korrekció 3');
+    });
+
+    it('should let the correction go when the drag ends', () => {
+      const fixture = render(openDay());
+      pickUp(fixture);
+
+      handles(fixture)[0].dispatchEvent(new Event('dragend'));
+      fixture.detectChanges();
+
+      expect(TestBed.inject(CorrectionDragService).dragged()).toBeNull();
+    });
+
+    /** The list stores the move; the row leaves this day once it has, not when it was let go. */
+    it('should drop the row the list reports moved away', () => {
+      const fixture = render(openDay());
+
+      TestBed.inject(CorrectionDragService).moved({ id: 3, fromKey: key });
+      fixture.detectChanges();
+
+      expect(commentTexts(fixture)).toEqual(['korrekció 4']);
+    });
+
+    it('should keep its own rows when another day is the one that lost a correction', () => {
+      const fixture = render(openDay());
+
+      TestBed.inject(CorrectionDragService).moved({ id: 3, fromKey: '2026-08-20' });
+      fixture.detectChanges();
+
+      expect(commentTexts(fixture)).toEqual(['korrekció 3', 'korrekció 4']);
     });
   });
 

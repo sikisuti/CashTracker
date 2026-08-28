@@ -13,6 +13,7 @@ import { Observable, Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import { sortByCategory } from './category-sort.util';
+import { CorrectionDragService } from './correction-drag.service';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayEntry } from './month.model';
@@ -44,6 +45,7 @@ export class DayDetailsPanelComponent {
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
   private readonly dataRefresh = inject(DataRefreshService);
+  private readonly correctionDrag = inject(CorrectionDragService);
   /** Formats amounts outside the template, so a label built in code reads like the ones in it. */
   private readonly currency = inject(CurrencyPipe);
 
@@ -115,6 +117,15 @@ export class DayDetailsPanelComponent {
       // as it follows the retry button: another reason to run for a day whose key has not changed.
       this.dataRefresh.revision();
       this.load(this.key(), this.hasBalance());
+    });
+
+    // A dragged correction is moved by the month list, which is where it is dropped, so this is
+    // how the row hears that it now belongs to another day and leaves the list it was drawn in.
+    effect(() => {
+      const moved = this.correctionDrag.movedAway();
+      if (moved && moved.fromKey === this.key()) {
+        this.drop(moved.id);
+      }
     });
 
     inject(DestroyRef).onDestroy(() => {
@@ -254,6 +265,41 @@ export class DayDetailsPanelComponent {
       'delete',
       () => this.drop(correction.id),
     );
+  }
+
+  /**
+   * Whether a correction can be dragged onto another day. Only one that claims no transaction can:
+   * a pairing points at this day's transactions, and those stay where they are. A settled day
+   * gives nothing up either, as it takes no other edit.
+   */
+  protected canMove(correction: DayCorrection): boolean {
+    return this.dayOpen() && !correction.pairedTransactionIds.length;
+  }
+
+  /**
+   * Picks a correction up. What is stored is the move's target, decided by the month list once the
+   * row is dropped on a day -- so all this does is say which row is travelling.
+   */
+  protected startMove(correction: DayCorrection, row: HTMLElement, event: DragEvent): void {
+    this.correctionDrag.start({ id: correction.id, fromKey: this.key() });
+
+    const transfer = event.dataTransfer;
+    if (!transfer) {
+      return;
+    }
+
+    transfer.effectAllowed = 'move';
+    // Firefox starts no drag at all unless something is written here. The month list reads the
+    // correction from the drag service instead, which it can do while the drag is still going on.
+    transfer.setData('text/plain', correction.comment);
+    // Grabbed by the handle but dragged as the whole row: what travels is the correction, and the
+    // row under the pointer is what says so.
+    transfer.setDragImage?.(row, 0, 0);
+  }
+
+  /** The drag is over, dropped or not; whether anything was stored is the list's to report. */
+  protected endMove(): void {
+    this.correctionDrag.end();
   }
 
   /**

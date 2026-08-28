@@ -16,6 +16,10 @@
   <p class="status error review-error">Az ellenőrzött jelölés mentése nem sikerült.</p>
 }
 
+@if (moveFailed()) {
+  <p class="status error move-error">A korrekció áthelyezése nem sikerült.</p>
+}
+
 <div class="layout" #layout>
   <ul class="month-list">
     @for (month of months(); track month.key) {
@@ -62,6 +66,11 @@
                 [class.today]="isToday(day.key)"
                 [class.empty]="!day.balance"
                 [class.selected]="selectedKey() === day.key"
+                [class.droppable]="isDropTarget(day)"
+                [class.drop-target]="isDropHovered(day)"
+                (dragover)="allowDrop(day, $event)"
+                (dragleave)="leaveDropTarget(day, $event)"
+                (drop)="drop(day, $event)"
               >
                 <span class="date">{{ day.date | date: formats.date }}</span>
 

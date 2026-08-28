@@ -42,6 +42,21 @@ export class DailyBalanceService {
     return this.http.put<DayCorrection>(this.pairings(date, correctionId), { transactionIds });
   }
 
+  /**
+   * Files a correction under another day, returning it as it was stored there. Only a correction
+   * that claims no transaction can be moved -- its pairings are the day's own transactions, which
+   * stay where they are -- and both days have to be open; the server refuses anything else.
+   */
+  moveCorrection(
+    date: string,
+    correctionId: number,
+    targetDate: string,
+  ): Observable<DayCorrection> {
+    return this.http.put<DayCorrection>(`${this.baseUrl}/${date}/corrections/${correctionId}/day`, {
+      date: targetDate,
+    });
+  }
+
   /** Removes a correction from a day, pairings and all. Nothing comes back but the 204. */
   deleteCorrection(date: string, correctionId: number): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${date}/corrections/${correctionId}`);

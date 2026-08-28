@@ -173,6 +173,18 @@ The panel is reused as the selection moves, so it loads through an effect rather
 rebuilt whenever any balance changes, and ticking a review checkbox must not re-request the open
 day.
 
+A correction is filed under another day by dragging it out of the panel and dropping it on a row
+of the month list (`PUT …/corrections/{id}/day`). Only a correction that claims no transaction
+offers the grip: its pairings are its own day's transactions, and those do not travel with it, so
+the server refuses the move as well. The drag is grabbed by that grip rather than by the row,
+which holds the pairing listbox and would otherwise fight the drag for the same gesture. Since the
+two ends of it are separate components, what is being dragged travels through
+[correction-drag.service.ts](frontend/src/app/home/correction-drag.service.ts) rather than through
+the drag's own `dataTransfer`, which cannot be read until the drop — the list has to know *during*
+the drag which days will take the row (a stored, unreviewed day that is not the one it came from;
+every other row simply refuses the drop). The list is what stores the move, being where the drop
+happens, and the panel drops the row from its list only once that is done.
+
 Standalone Angular components (no NgModules), calling `/api/*` through injected
 `HttpClient` services (`inject()`-style DI, e.g.
 [transaction.service.ts](frontend/src/app/transactions/transaction.service.ts)). `ng serve` proxies

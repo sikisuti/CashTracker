@@ -79,6 +79,16 @@ public class Correction {
         return dailyBalance;
     }
 
+    /**
+     * Files the correction under another day, amount, category and comment unchanged -- it is the
+     * same adjustment, counted against a different balance. Whether this correction may make the
+     * move is the service's to decide: that is what knows both days, and what its pairings would
+     * mean on the far one.
+     */
+    public void moveTo(DailyBalance day) {
+        this.dailyBalance = day;
+    }
+
     public Category getCategory() {
         return category;
     }

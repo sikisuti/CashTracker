@@ -389,6 +389,35 @@
   padding-left: 0;
 }
 
+/* The drag handles' column, at the head of the row where a row is picked up. As narrow as the
+   grip, and there on every row -- the ones that cannot be moved keep the cell and lose the grip,
+   so the columns still line up down the table. */
+.corrections .grip {
+  width: 1.25rem;
+  padding-right: 0;
+}
+
+/* Quiet until the row is pointed at, since most rows are read rather than moved. The cursor is
+   the real affordance: this is the one thing in the panel that is dragged rather than clicked. */
+.drag-handle {
+  display: flex;
+  cursor: grab;
+  color: var(--border-strong);
+}
+
+.corrections tbody tr:hover .drag-handle {
+  color: var(--text-muted);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.drag-handle .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
 /* The listbox offering the day's transactions. Held to its cell so a long transaction name is
    ellipsised by the listbox itself rather than widening the column. Full width of the cell: it is
    several lines tall regardless, so there is nothing to gain by keeping it narrow. */

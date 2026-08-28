@@ -14,6 +14,7 @@ import {
 import { FORMATS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import { Connector, buildConnector } from './connector.util';
+import { CorrectionDragService } from './correction-drag.service';
 import { DailyBalance } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayDetailsPanelComponent } from './day-details-panel.component';
@@ -35,6 +36,7 @@ export class HomeComponent {
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
   private readonly dataRefresh = inject(DataRefreshService);
+  private readonly correctionDrag = inject(CorrectionDragService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly today = new Date();
@@ -48,6 +50,7 @@ export class HomeComponent {
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
   protected readonly reviewFailed = signal(false);
+  protected readonly moveFailed = signal(false);
 
   protected readonly months = computed(() =>
     buildMonthWindow(this.today, MONTHS_BACK, MONTHS_FORWARD, this.balances()),
@@ -174,6 +177,76 @@ export class HomeComponent {
 
   protected select(day: DayEntry): void {
     this.selectedKey.set(day.key);
+  }
+
+  /** The day the pointer is over while a correction is being dragged across the list. */
+  private readonly hoveredKey = signal<string | null>(null);
+
+  /**
+   * Whether the correction being dragged can be dropped on this day: it needs a balance row to be
+   * counted against, one not yet settled, and it must not be the day the correction already sits
+   * on. False whenever nothing is being dragged, which is what keeps the whole list inert until
+   * something is.
+   */
+  protected isDropTarget(day: DayEntry): boolean {
+    const dragged = this.correctionDrag.dragged();
+
+    return !!dragged && !!day.balance && !day.balance.reviewed && day.key !== dragged.fromKey;
+  }
+
+  /** Whether this is the day the drop would land on, so the row can show itself as such. */
+  protected isDropHovered(day: DayEntry): boolean {
+    return this.isDropTarget(day) && this.hoveredKey() === day.key;
+  }
+
+  protected allowDrop(day: DayEntry, event: DragEvent): void {
+    if (!this.isDropTarget(day)) {
+      return;
+    }
+
+    // Without this the browser takes the row for a place nothing can be dropped, and no drop
+    // event ever arrives -- however droppable the row looks.
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+    this.hoveredKey.set(day.key);
+  }
+
+  protected leaveDropTarget(day: DayEntry, event: DragEvent): void {
+    // dragleave also fires crossing between the row's own cells, and clearing on those would have
+    // the row flicker under a pointer that never left it.
+    const left = event.relatedTarget;
+    if (left instanceof Node && (event.currentTarget as HTMLElement).contains(left)) {
+      return;
+    }
+
+    if (this.hoveredKey() === day.key) {
+      this.hoveredKey.set(null);
+    }
+  }
+
+  /**
+   * Files the dragged correction under the day it was dropped on. The panel it came from is told
+   * once the move is stored, so a row only leaves its day when it has actually joined another.
+   */
+  protected drop(day: DayEntry, event: DragEvent): void {
+    event.preventDefault();
+    this.hoveredKey.set(null);
+
+    const dragged = this.correctionDrag.dragged();
+    if (!dragged || !this.isDropTarget(day)) {
+      return;
+    }
+
+    this.correctionDrag.end();
+    this.moveFailed.set(false);
+
+    this.dailyBalanceService.moveCorrection(dragged.fromKey, dragged.id, day.key).subscribe({
+      next: () => this.correctionDrag.moved(dragged),
+      // Nothing was written, so the correction stays listed under the day it was dragged from.
+      error: () => this.moveFailed.set(true),
+    });
   }
 
   private store(balance: DailyBalance): void {

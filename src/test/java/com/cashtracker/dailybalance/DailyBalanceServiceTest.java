@@ -469,4 +469,120 @@ class DailyBalanceServiceTest {
         assertThatIllegalArgumentException().isThrownBy(() -> service.clearPairedTransactions(DATE, 3L));
         verify(correctionRepository, never()).save(any());
     }
+
+    private static final LocalDate TARGET = DATE.plusDays(3);
+
+    /** The stored day the dragged correction is dropped on: another one, and open like the first. */
+    private static DailyBalance targetDay(boolean reviewed) {
+        DailyBalance day = new DailyBalance(TARGET, 5000, false, false, reviewed);
+        ReflectionTestUtils.setField(day, "id", 44L);
+        return day;
+    }
+
+    @Test
+    void movesTheCorrectionToTheDayItWasDroppedOn() {
+        DailyBalance day = storedDay(false);
+        DailyBalance target = targetDay(false);
+        Correction correction = correctionOf(day);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(repository.findByDate(TARGET)).thenReturn(Optional.of(target));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.moveCorrection(DATE, 3L, TARGET)).get()
+                .isEqualTo(new CorrectionDto(null, "Elelmiszer", "keszpenz", -500, false, List.of()));
+        assertThat(correction.getDailyBalance()).isSameAs(target);
+    }
+
+    /** The row carries its own figures across; a move is not a re-reckoning of anything. */
+    @Test
+    void movesTheCorrectionWithItsAmountAndCategoryUntouched() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(repository.findByDate(TARGET)).thenReturn(Optional.of(targetDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.moveCorrection(DATE, 3L, TARGET);
+
+        assertThat(correction.getAmount()).isEqualTo(-500);
+        assertThat(correction.getCategory().getName()).isEqualTo("Elelmiszer");
+        assertThat(correction.getComment()).isEqualTo("keszpenz");
+    }
+
+    /** Its pairings are this day's transactions, and they are not going anywhere. */
+    @Test
+    void refusesToMoveACorrectionThatReCategorisesTransactions() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day, transactionOf(day, 7L));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.moveCorrection(DATE, 3L, TARGET));
+        assertThat(correction.getDailyBalance()).isSameAs(day);
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void refusesToMoveACorrectionToADayWithoutAStoredBalance() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(repository.findByDate(TARGET)).thenReturn(Optional.empty());
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.moveCorrection(DATE, 3L, TARGET));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Both ends have to be open: a settled day neither gives a correction up nor takes one on. */
+    @Test
+    void refusesToMoveACorrectionOntoAReviewedDay() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(repository.findByDate(TARGET)).thenReturn(Optional.of(targetDay(true)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.moveCorrection(DATE, 3L, TARGET));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void refusesToMoveACorrectionOffAReviewedDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.moveCorrection(DATE, 3L, TARGET));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Dropped back where it started: a state that already holds, so nothing is asked of the far day. */
+    @Test
+    void leavesACorrectionDroppedOnItsOwnDayWhereItIs() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day, transactionOf(day, 7L));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.moveCorrection(DATE, 3L, DATE)).isPresent();
+        assertThat(correction.getDailyBalance()).isSameAs(day);
+    }
+
+    @Test
+    void movesNothingWhenTheDayHasNoStoredBalance() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.empty());
+
+        assertThat(service.moveCorrection(DATE, 3L, TARGET)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** Moving by id alone would let one day's drag carry another day's row off. */
+    @Test
+    void movesNothingWhenTheCorrectionBelongsToAnotherDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(otherDay())));
+
+        assertThat(service.moveCorrection(DATE, 3L, TARGET)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
 }
