@@ -55,6 +55,15 @@ public class DailyBalance {
         return balance;
     }
 
+    /**
+     * Replaces the day's end-of-day balance. Used by the forward projection, which works out what
+     * every predicted day is expected to close at; a day whose balance somebody typed in
+     * ({@code balanceSetManually}) is not one it writes to, so nothing here has to defend that.
+     */
+    public void setBalance(long balance) {
+        this.balance = balance;
+    }
+
     public boolean isBalanceSetManually() {
         return balanceSetManually;
     }

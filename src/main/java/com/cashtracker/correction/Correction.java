@@ -46,6 +46,15 @@ public class Correction {
     private boolean onlyMove;
 
     /**
+     * Whether the balance projection wrote this correction from a predictions file, as against
+     * somebody entering it from the day panel. Only the generated ones are the projection's to
+     * clear and write again, every run regenerating the whole horizon; a correction dragged onto a
+     * day ahead by hand is not model output and survives.
+     */
+    @Column(nullable = false)
+    private boolean generated;
+
+    /**
      * The transactions this correction re-categorises, in the order the day lists them. Nothing
      * stops two corrections claiming the same transaction: splitting one bank charge across
      * several categories is exactly that.
@@ -61,14 +70,21 @@ public class Correction {
     protected Correction() {
     }
 
+    /** A correction somebody entered: everything but the projection's own output. */
     public Correction(DailyBalance dailyBalance, Category category, String comment, long amount, boolean onlyMove,
             Collection<Transaction> pairedTransactions) {
+        this(dailyBalance, category, comment, amount, onlyMove, pairedTransactions, false);
+    }
+
+    public Correction(DailyBalance dailyBalance, Category category, String comment, long amount, boolean onlyMove,
+            Collection<Transaction> pairedTransactions, boolean generated) {
         this.dailyBalance = dailyBalance;
         this.category = category;
         this.comment = comment;
         this.amount = amount;
         this.onlyMove = onlyMove;
         this.pairedTransactions = new LinkedHashSet<>(pairedTransactions);
+        this.generated = generated;
     }
 
     public Long getId() {
@@ -103,6 +119,10 @@ public class Correction {
 
     public boolean isOnlyMove() {
         return onlyMove;
+    }
+
+    public boolean isGenerated() {
+        return generated;
     }
 
     public Set<Transaction> getPairedTransactions() {

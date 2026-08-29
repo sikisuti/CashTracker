@@ -75,7 +75,7 @@ class DailyBalanceControllerTest {
                 new DailyBalanceDto(DATE, 4818549, false, false, true),
                 List.of(new TransactionDto(7L, DATE, "kartyas vasarlas",
                         LocalDateTime.of(2026, 8, 19, 10, 30), -3200, "1234", "Bolt", "kenyer", "Elelmiszer")),
-                List.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())))));
+                List.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of())))));
 
         mockMvc.perform(get("/api/daily-balances/2026-08-19"))
                 .andExpect(status().isOk())
@@ -126,7 +126,7 @@ class DailyBalanceControllerTest {
     @Test
     void addsACorrectionToADayAndReportsItCreated() throws Exception {
         when(service.addCorrection(any(), any())).thenReturn(Optional.of(
-                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())));
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of())));
 
         mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
                 .andExpect(status().isCreated())
@@ -217,7 +217,7 @@ class DailyBalanceControllerTest {
     @Test
     void setsEveryTransactionOfACorrectionAtOnce() throws Exception {
         when(service.setPairedTransactions(DATE, 3L, List.of(7L, 9L))).thenReturn(Optional.of(
-                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of(7L, 9L))));
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of(7L, 9L))));
 
         mockMvc.perform(put(PAIRINGS).contentType(APPLICATION_JSON).content("{\"transactionIds\":[7,9]}"))
                 .andExpect(status().isOk())
@@ -257,7 +257,7 @@ class DailyBalanceControllerTest {
     @Test
     void releasesEveryTransactionOfACorrection() throws Exception {
         when(service.clearPairedTransactions(DATE, 3L)).thenReturn(Optional.of(
-                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())));
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of())));
 
         mockMvc.perform(delete(PAIRINGS))
                 .andExpect(status().isOk())
@@ -295,7 +295,7 @@ class DailyBalanceControllerTest {
     @Test
     void movesACorrectionToTheDayNamedInTheBody() throws Exception {
         when(service.moveCorrection(DATE, 3L, TARGET)).thenReturn(Optional.of(
-                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, List.of())));
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of())));
 
         mockMvc.perform(put(DAY_OF_CORRECTION).contentType(APPLICATION_JSON).content("{\"date\":\"2026-08-22\"}"))
                 .andExpect(status().isOk())

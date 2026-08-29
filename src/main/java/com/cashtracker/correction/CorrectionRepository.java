@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface CorrectionRepository extends JpaRepository<Correction, Long> {
@@ -31,4 +32,16 @@ public interface CorrectionRepository extends JpaRepository<Correction, Long> {
      */
     @Query("select c from Correction c join fetch c.dailyBalance join fetch c.category")
     List<Correction> findAllWithDayAndCategory();
+
+    /**
+     * Every correction on the given days. The balance projection reads this for the days it is
+     * about to rewrite, and clears the lot before working them out again: a projected day is
+     * rebuilt from scratch, so whatever was hanging off it -- the last run's own output, or a
+     * forecast some earlier tool left there -- goes with the figures it was part of.
+     *
+     * <p>Returns the entities rather than deleting them in bulk on purpose: deleted through the
+     * persistence context, Hibernate empties the pairing collection each one owns first, which
+     * SQLite would not cascade. A bulk delete would leave the join rows behind.
+     */
+    List<Correction> findByDailyBalanceIdIn(Collection<Long> dailyBalanceIds);
 }

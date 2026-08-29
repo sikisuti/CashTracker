@@ -32,6 +32,11 @@ export interface DayCorrection {
   amount: number;
   /** True when the correction only re-categorises money rather than adding any. */
   onlyMove: boolean;
+  /**
+   * True when the balance projection wrote this one from a predictions file. Worth showing: the
+   * next run replaces every generated correction, so an edit made to one here would not survive it.
+   */
+  generated: boolean;
   /** Ids of the transactions this correction re-categorises; empty when it stands alone. */
   pairedTransactionIds: number[];
 }

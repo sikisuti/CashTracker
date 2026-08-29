@@ -172,7 +172,7 @@ class DailyBalanceServiceTest {
         when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(service.addCorrection(DATE, NEW_CORRECTION)).get()
-                .isEqualTo(new CorrectionDto(null, "Elelmiszer", "keszpenz", -500, true, List.of()));
+                .isEqualTo(new CorrectionDto(null, "Elelmiszer", "keszpenz", -500, true, false, List.of()));
 
         ArgumentCaptor<Correction> saved = ArgumentCaptor.forClass(Correction.class);
         verify(correctionRepository).save(saved.capture());
@@ -490,7 +490,7 @@ class DailyBalanceServiceTest {
         when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(service.moveCorrection(DATE, 3L, TARGET)).get()
-                .isEqualTo(new CorrectionDto(null, "Elelmiszer", "keszpenz", -500, false, List.of()));
+                .isEqualTo(new CorrectionDto(null, "Elelmiszer", "keszpenz", -500, false, false, List.of()));
         assertThat(correction.getDailyBalance()).isSameAs(target);
     }
 

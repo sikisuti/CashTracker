@@ -231,6 +231,7 @@ describe('DayDetailsPanelComponent', () => {
             comment: 'készpénz',
             amount: -500,
             onlyMove: true,
+            generated: false,
             pairedTransactionIds: [7],
           },
         ],
@@ -257,6 +258,7 @@ describe('DayDetailsPanelComponent', () => {
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
+      generated: false,
       pairedTransactionIds: [],
     });
 
@@ -299,6 +301,7 @@ describe('DayDetailsPanelComponent', () => {
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
+      generated: false,
       pairedTransactionIds,
     });
 
@@ -321,6 +324,7 @@ describe('DayDetailsPanelComponent', () => {
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
+      generated: false,
       pairedTransactionIds,
     });
 
@@ -660,6 +664,7 @@ describe('DayDetailsPanelComponent', () => {
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
+      generated: false,
       pairedTransactionIds,
     });
 
@@ -831,6 +836,7 @@ describe('DayDetailsPanelComponent', () => {
       comment: `korrekció ${id}`,
       amount: -500,
       onlyMove: false,
+      generated: false,
       pairedTransactionIds,
     });
 
@@ -1044,6 +1050,7 @@ describe('DayDetailsPanelComponent', () => {
         comment: 'készpénz',
         amount: -500,
         onlyMove: false,
+        generated: false,
         pairedTransactionIds: [],
       });
       fixture.detectChanges();

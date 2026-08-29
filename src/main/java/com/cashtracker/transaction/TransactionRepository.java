@@ -48,4 +48,29 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
      */
     @Query("select t from Transaction t join fetch t.dailyBalance left join fetch t.category")
     List<Transaction> findAllWithDayAndCategory();
+
+    /**
+     * Every day's transactions added up, leaving out the ones a correction re-categorises. This is
+     * what the balance projection reads history through: what a day actually cost, before any
+     * manual adjustment claimed part of it.
+     *
+     * <p>A transaction some correction claims is left out entirely rather than counted at its
+     * remaining value. A pairing says that row is not the account of what happened -- the
+     * correction is -- so a projection of what days normally cost should not see it at all. Which
+     * correction claims it does not matter, so the subquery only asks whether any does.
+     *
+     * <p>Read for the whole table in one grouped query rather than a query per day: the projection
+     * reads a seven-day window for every day of a year ahead, and consecutive windows overlap in
+     * six days out of seven. Days holding no unpaired transaction are absent from the result rather
+     * than zero; the caller knows which days it asked about and reads a missing one as nothing
+     * moved.
+     */
+    @Query("""
+            select new com.cashtracker.transaction.DailyAmountSum(t.dailyBalance.id, sum(t.amount))
+            from Transaction t
+            where not exists (
+                select pt.id from Correction c join c.pairedTransactions pt where pt.id = t.id)
+            group by t.dailyBalance.id
+            """)
+    List<DailyAmountSum> sumUnpairedAmountsPerDay();
 }

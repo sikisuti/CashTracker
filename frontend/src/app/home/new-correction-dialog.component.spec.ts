@@ -32,6 +32,7 @@ describe('NewCorrectionDialogComponent', () => {
     comment: 'készpénz',
     amount: -500,
     onlyMove: false,
+    generated: false,
     pairedTransactionIds: [],
   };
 

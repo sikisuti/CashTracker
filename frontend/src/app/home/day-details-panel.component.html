@@ -134,9 +134,18 @@
                   </td>
                   <td class="marks">
                     <span class="pairing">
-                      @if (correction.onlyMove) {
+                      @if (correction.onlyMove || correction.generated) {
                         <span class="flags">
-                          <span class="flag manual">csak átsorolás</span>
+                          @if (correction.onlyMove) {
+                            <span class="flag manual">csak átsorolás</span>
+                          }
+                          <!-- Said plainly, because the next projection replaces it: anything
+                               changed here would go with it. -->
+                          @if (correction.generated) {
+                            <span class="flag predicted" title="A következő előrejelzés felülírja">
+                              előrejelzett
+                            </span>
+                          }
                         </span>
                       }
 

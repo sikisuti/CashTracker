@@ -41,10 +41,11 @@ both the API and the compiled SPA. `src/main/resources/static/` in source contro
 
 **Package-by-feature backend**: each package under `com.cashtracker` is a vertical slice
 (`transaction`, `category`, `dailybalance`, `correction`, `legacyimport`, `excelimport`,
-`settings`), not a horizontal layer. `transaction`, `dailybalance` and `excelimport` expose a
-REST controller/service; the others are entity+repository pairs consumed internally (by
-`legacyimport`, by `dailybalance` for the day detail view, which reads the transaction and
-correction repositories to assemble `DayDetailsDto`, and by `excelimport` for `settings`).
+`prediction`, `settings`), not a horizontal layer. `transaction`, `dailybalance`, `excelimport` and
+`prediction` expose a REST controller/service; the others are entity+repository pairs consumed
+internally (by `legacyimport`, by `dailybalance` for the day detail view, which reads the
+transaction and correction repositories to assemble `DayDetailsDto`, by `excelimport` for
+`settings`, and by `prediction`, which writes through the daily balance repository).
 Follow this package-per-feature shape rather than introducing
 `controller`/`service`/`repository` packages.
 
@@ -139,6 +140,99 @@ should give a skipped row rather than a failed import.
 
 Unlike the rest of the backend, `ExcelImportException` messages are written in Hungarian: the
 controller hands them to the browser, which shows them verbatim in a toast.
+
+**Balance projection**: `BalancePredictionService`, run on demand from the **Előrejelzés** button
+in the home page's header, which opens a file picker and uploads the chosen predictions file
+(`POST /api/predictions`, multipart, answering with how many days it wrote and how many corrections
+it placed). Deliberately not on a schedule or at startup: it rewrites a year of balances, so when
+that happens is the user's to decide, and the button sits on the page whose list it rewrites rather
+than in the rail. Running it again over the same file writes the same balances and the same
+corrections, so it is safe to press twice.
+
+**The buffer.** A run never touches anything before the first day of the month **two months on**
+from today (`BUFFER_MONTHS`), however early the first predicted day is — on 2026-08-29 it starts at
+2026-10-01. That leaves a month or more of forecast standing in front of the user that no run can
+move under them, and it is what makes rewriting the rest safe: what protects a correction entered
+by hand is being inside the buffer, not being recognised as hand-made. Expect a visible step at the
+boundary — the buffer keeps whatever figures it already had, which need not agree with what the run
+works out from the day after.
+
+The home page reloads its own balances afterwards rather than going through `DataRefreshService`
+— the button and everything it changes are on the same screen, and that service is for writes made
+from outside the view showing their result (see its own comment). A run that projected nothing
+reloads nothing.
+
+A projected day moves by **two** things added together: what days around that time of the month
+have historically cost, and the recurring corrections the predictions file describes. The two do
+not overlap, and that is the point. The historical figure is taken over transactions *no correction
+claims*, and a planned, recurring movement is exactly the kind that gets a correction written
+against it when it lands — so the average measures the unplanned remainder and the file supplies
+the planned part, rather than both counting the same salary. (Verified against the real database:
+`sum(unpaired incoming)` is exactly zero in every month, i.e. every salary and transfer is claimed
+by a correction. Without the file the projection is spending-only and falls off a cliff.)
+
+It runs from the later of the buffer's first day and the first day still marked `predicted` — or,
+when no day is predicted, the day after the last one stored, which is what a fresh import leaves
+behind — to the end of the month a year past today, creating the days in between that have no row
+yet (predicted, unreviewed). Adding both parts to the day before's balance gives the day's own, so
+`balance` stays a running total on predicted days as it is on settled ones.
+
+*The historical half.* Each day's is the average of up to six samples taken one, two, three… months
+back from it; each sample is the week centred on that date (±3 days) divided by seven, over the
+transactions no correction claims. Sampling the same date in earlier months rather than the immediately preceding days is what makes
+the figure follow the shape of a month — a projection for the 5th is built from earlier 5ths, so a
+salary or a rent landing then is in the sample rather than smeared across it. A sample is only
+taken from a week whose **last day is reviewed**: an unreviewed week may hold only part of what
+happened, and averaging it in would drag the projection towards zero. Such a week is stepped over
+and the walk carries on a month further back, whereas a month whose centre date has no row at all
+ends the walk — past a gap in the record there is nothing dependable left to read. Fewer than six
+samples is not a failure; the average is taken over however many were gathered, and a walk that
+gathers none reports no movement rather than inventing one.
+
+Two kinds of day inside the range are read rather than written: one that is not `predicted` (an
+account of what happened, not ours to overwrite) and one whose `balanceSetManually` is set
+(somebody's own figure for a day still to come). Either way the balance found there is what the
+days after it build on, so a manually set figure shifts the whole projection following it.
+
+The whole of `daily_balances` and one grouped per-day total
+(`TransactionRepository#sumUnpairedAmountsPerDay`) are read once and the rest is done in memory:
+consecutive sample windows overlap in six days out of seven, so a query per window would be
+thousands of them for a year's projection.
+
+*The predictions file* (`CorrectionDefinitionParser` → `CorrectionDefinition`) is one JSON object
+per line, not a JSON document — hence read a line at a time, as UTF-8, skipping blank lines and
+ones whose first non-space character is `#`. Each line is `category` (the correction's category,
+created if the database has none such), `subCategory` (its comment), `amount`, one of three
+recurrences, and an optional span:
+
+| recurrence | means |
+| --- | --- |
+| `month` + `monthDay` | once a year, on that date |
+| `day` | once a month, on that day |
+| `dayOfWeek` | once a week, Monday = 1 … Sunday = 7 |
+
+Exactly one of the three, which the record's constructor enforces. `startDate` is inclusive and
+`endDate` **exclusive** — the file itself says so, writing a figure that changed as two lines whose
+spans meet on one date (a salary ending `2025-08-01` followed by its replacement starting
+`2025-08-01`). A day of the month a month is too short for is taken as that month's last day rather
+than skipped, so a charge made on the 31st still falls due in February. Unknown fields are rejected
+rather than ignored: a misspelled `dayOfMonth` would leave the line with no recurrence at all, and
+a silently dropped salary is worse than a rejected file. The whole file is parsed before a row is
+written, and a rejected one names the line at fault in Hungarian, which the browser shows verbatim
+in a toast (as with `ExcelImportException`).
+
+*Re-running.* Every day a run rewrites is rebuilt whole: **all** of that day's corrections are
+deleted first (`findByDailyBalanceIdIn`, deleted through the persistence context so Hibernate clears
+the pairing join rows SQLite would not cascade), then written again from the file. Not just the ones
+an earlier run wrote — a day whose balance is worked out again from nothing must not keep a
+correction that neither the new figure nor the file accounts for, and this is what clears the stale
+CashCounter forecast the legacy import left on the days ahead. Days the projection reads rather than
+writes, and every day inside the buffer, are left alone entirely.
+
+`corrections.generated` (V5) marks a correction the projection wrote, as against one a person
+entered. It is no longer what the deletion keys on — the buffer is what protects hand-made rows —
+but the day panel shows generated corrections as **ELŐREJELZETT**, since the next run replaces them
+and an edit made to one would not survive it.
 
 **Settings**: the `settings` table is one row per configured value, `name` and `value` both text
 (`name`/`value`, not `key`/`value` — `KEY` is reserved in SQLite). It holds what a *user of an
