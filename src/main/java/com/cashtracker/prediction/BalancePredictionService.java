@@ -6,8 +6,8 @@ import com.cashtracker.correction.Correction;
 import com.cashtracker.correction.CorrectionRepository;
 import com.cashtracker.dailybalance.DailyBalance;
 import com.cashtracker.dailybalance.DailyBalanceRepository;
-import com.cashtracker.transaction.DailyAmountSum;
-import com.cashtracker.transaction.TransactionRepository;
+import com.cashtracker.dailybalance.ExpectedMovement;
+import com.cashtracker.dailybalance.UnpairedSpendService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -25,7 +25,6 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 /**
  * Projects the balance of every day from the first predicted one to a year out, leaving a buffer of
@@ -38,37 +37,20 @@ import java.util.stream.Collectors;
  * before's plus both.
  *
  * <p>The two halves do not overlap, and the reason is worth stating. The historical figure is taken
- * over transactions <em>no correction claims</em> (see
- * {@code TransactionRepository#sumUnpairedAmountsPerDay}), and a recurring, planned movement is
- * exactly the kind that gets a correction written against it when it lands. So what the average
- * measures is the unplanned remainder, and the file supplies the planned part on top -- rather than
- * both counting the same salary twice.
+ * over what <em>no correction accounts for</em> (see {@link UnpairedSpendService}), and a
+ * recurring, planned movement is exactly the kind that gets a correction written against it when it
+ * lands. So what the average measures is the unplanned remainder, and the file supplies the planned
+ * part on top -- rather than both counting the same salary twice.
  *
  * <h2>The historical figure</h2>
  *
- * <p>One day's is built from up to {@value #SAMPLES} samples, taken one, two, three... months back
- * from it. Each sample is the week centred on that date -- the date itself and three days either
- * side -- reduced to what it moved per day. Sampling the same date in earlier months rather than the
- * days immediately before is what makes the figure follow the shape of a month.
- *
- * <p>Samples are only taken from weeks that have been reviewed -- specifically, weeks whose last day
- * is. An unreviewed week is one nobody has checked against the bank yet, so what it holds may be
- * only part of what happened, and averaging a half-recorded week in would drag the projection
- * towards zero. Such a week is stepped over and the walk carries on a month further back; it is a
- * missing day that ends the walk, since past a gap in the record there is nothing dependable left to
- * read.
+ * <p>{@link ExpectedMovement} works it out -- up to {@value ExpectedMovement#SAMPLES} weekly samples
+ * taken from the same date in the months before, averaged. It lives in {@code dailybalance} because
+ * the day list asks it too: the column that shows a settled day what it actually cost shows a
+ * predicted day this.
  */
 @Service
 public class BalancePredictionService {
-
-    /** How many monthly samples a day's historical figure is averaged from, at most. */
-    static final int SAMPLES = 6;
-
-    /** Days either side of a sample's centre date. */
-    static final int WINDOW_RADIUS = 3;
-
-    /** The sample window: the centre date and {@value #WINDOW_RADIUS} days each way. */
-    static final int WINDOW_DAYS = 2 * WINDOW_RADIUS + 1;
 
     /**
      * How far ahead the projection starts. A run leaves everything before the first day of the
@@ -81,16 +63,16 @@ public class BalancePredictionService {
     private static final Logger log = LoggerFactory.getLogger(BalancePredictionService.class);
 
     private final DailyBalanceRepository dailyBalanceRepository;
-    private final TransactionRepository transactionRepository;
+    private final UnpairedSpendService unpairedSpend;
     private final CorrectionRepository correctionRepository;
     private final CategoryRepository categoryRepository;
     private final CorrectionDefinitionParser parser;
 
     public BalancePredictionService(DailyBalanceRepository dailyBalanceRepository,
-            TransactionRepository transactionRepository, CorrectionRepository correctionRepository,
+            UnpairedSpendService unpairedSpend, CorrectionRepository correctionRepository,
             CategoryRepository categoryRepository, CorrectionDefinitionParser parser) {
         this.dailyBalanceRepository = dailyBalanceRepository;
-        this.transactionRepository = transactionRepository;
+        this.unpairedSpend = unpairedSpend;
         this.correctionRepository = correctionRepository;
         this.categoryRepository = categoryRepository;
         this.parser = parser;
@@ -152,8 +134,10 @@ public class BalancePredictionService {
 
         int cleared = clearCorrectionsOn(rewritable(days, origin, horizon));
 
-        Map<Long, Long> movements = transactionRepository.sumUnpairedAmountsPerDay().stream()
-                .collect(Collectors.toMap(DailyAmountSum::dailyBalanceId, DailyAmountSum::amount));
+        // Built over `days` itself, which the walk below adds to as it goes: a day this run creates
+        // is one a later day's samples find, unreviewed and so never sampled, rather than the gap in
+        // the record that would cut a walk short.
+        ExpectedMovement expected = ExpectedMovement.over(days, unpairedSpend.perDay());
         Map<LocalDate, List<CorrectionDefinition>> recurring = expand(definitions, origin, horizon);
         Map<String, Category> categories = categoriesFor(definitions);
 
@@ -173,7 +157,7 @@ public class BalancePredictionService {
                 continue;
             }
 
-            balance += expectedMovement(date, days, movements);
+            balance += expected.on(date);
             for (CorrectionDefinition definition : recurring.getOrDefault(date, List.of())) {
                 balance += definition.amount();
                 corrections.add(new Correction(day, categories.get(definition.category()),
@@ -273,59 +257,5 @@ public class BalancePredictionService {
                 .map(DailyBalance::getDate)
                 .findFirst()
                 .orElseGet(() -> days.lastKey().plusDays(1));
-    }
-
-    /**
-     * What one day is expected to move by on the strength of history alone: the average of up to
-     * {@value #SAMPLES} weekly rates, taken from the same date in each of the months before it.
-     *
-     * <p>The walk steps back a month at a time from the date it has reached, not from the day being
-     * projected, so a date a shorter month has to clamp -- the 31st landing on the 28th of February
-     * -- keeps that day of the month for the rest of the walk. It stops at the first month whose
-     * centre date has no row at all.
-     *
-     * <p>Falling short of {@value #SAMPLES} samples is not a failure: the average is taken over
-     * however many were gathered, so a database holding only a few reviewed months still projects
-     * from what it has. Only a walk that gathers none gives up, and then reports no movement rather
-     * than inventing one.
-     */
-    private long expectedMovement(LocalDate date, NavigableMap<LocalDate, DailyBalance> days,
-            Map<Long, Long> movements) {
-        List<Long> samples = new ArrayList<>(SAMPLES);
-
-        LocalDate centre = date;
-        while (samples.size() < SAMPLES) {
-            centre = centre.minusMonths(1);
-            if (!days.containsKey(centre)) {
-                break;
-            }
-
-            LocalDate last = centre.plusDays(WINDOW_RADIUS);
-            DailyBalance lastDay = days.get(last);
-            if (lastDay == null || !lastDay.isReviewed()) {
-                continue;
-            }
-
-            long total = 0;
-            for (LocalDate windowDate = centre.minusDays(WINDOW_RADIUS);
-                    !windowDate.isAfter(last);
-                    windowDate = windowDate.plusDays(1)) {
-                DailyBalance windowDay = days.get(windowDate);
-                if (windowDay != null) {
-                    total += movements.getOrDefault(windowDay.getId(), 0L);
-                }
-            }
-
-            // Divided by the whole window, not by the days of it the database happens to hold: a
-            // day with no row is a day nothing moved on, and leaving it out would read a quiet week
-            // as a short expensive one.
-            samples.add(total / WINDOW_DAYS);
-        }
-
-        if (samples.isEmpty()) {
-            return 0;
-        }
-
-        return samples.stream().mapToLong(Long::longValue).sum() / samples.size();
     }
 }

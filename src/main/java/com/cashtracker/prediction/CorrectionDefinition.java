@@ -15,7 +15,9 @@ import java.util.List;
  * <ul>
  *   <li>{@code month} + {@code monthDay} -- once a year, on that date;
  *   <li>{@code day} -- once a month, on that day of the month;
- *   <li>{@code dayOfWeek} -- once a week, on that weekday.
+ *   <li>{@code dayOfWeek} -- once a week, on that weekday. The file numbers the week from Monday
+ *       and from zero; turning that into a {@link DayOfWeek} is the parser's job, so what arrives
+ *       here is already a weekday rather than a number to be read one way or the other.
  * </ul>
  *
  * <p>{@code startDate} is the first day the correction may fall on and {@code endDateExclusive} the

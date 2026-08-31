@@ -23,6 +23,7 @@ describe('NewCorrectionDialogComponent', () => {
       balanceSetManually: false,
       predicted: false,
       reviewed: false,
+      unpairedSpend: 0,
     },
   };
 

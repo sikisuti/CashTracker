@@ -102,15 +102,19 @@ public class CorrectionDefinitionParser {
         }
     }
 
-    /** Monday is 1 and Sunday 7, as the file counts them and as {@link DayOfWeek} does. */
+    /**
+     * The file counts the week from Monday and from zero: 0 is Monday, 1 Tuesday, and so on to 6
+     * for Sunday. {@link DayOfWeek} counts the same days in the same order but from one, so every
+     * value shifts up by one.
+     */
     private static DayOfWeek dayOfWeek(Integer dayOfWeek) {
         if (dayOfWeek == null) {
             return null;
         }
-        if (dayOfWeek < 1 || dayOfWeek > 7) {
-            throw new IllegalArgumentException("a 'dayOfWeek' 1 (hétfő) és 7 (vasárnap) közötti lehet");
+        if (dayOfWeek < 0 || dayOfWeek > 6) {
+            throw new IllegalArgumentException("a 'dayOfWeek' 0 (hétfő) és 6 (vasárnap) közötti lehet");
         }
-        return DayOfWeek.of(dayOfWeek);
+        return DayOfWeek.of(dayOfWeek + 1);
     }
 
     /** Required, and distinguished from a line that says nothing about it -- unlike a bare zero. */

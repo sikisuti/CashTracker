@@ -7,6 +7,13 @@ export interface DailyBalance {
   balanceSetManually: boolean;
   predicted: boolean;
   reviewed: boolean;
+  /**
+   * What the day cost that no correction accounts for, in whole HUF and signed as the bank writes
+   * it -- ordinary spending is negative. Measured on a settled day (its transactions, less what the
+   * corrections claiming any of them are worth); on a predicted one it is the projection's own
+   * figure, the average of what the same date in the months before cost.
+   */
+  unpairedSpend: number;
 }
 
 /** One bank transaction of a day, as nested in `GET /api/daily-balances/{date}`. */

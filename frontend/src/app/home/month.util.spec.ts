@@ -7,6 +7,7 @@ const balance = (date: string, amount: number, predicted = false): DailyBalance 
   balanceSetManually: false,
   predicted,
   reviewed: false,
+  unpairedSpend: 0,
 });
 
 describe('month.util', () => {

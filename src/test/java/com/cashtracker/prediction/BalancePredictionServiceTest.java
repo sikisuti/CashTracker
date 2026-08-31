@@ -6,8 +6,8 @@ import com.cashtracker.correction.Correction;
 import com.cashtracker.correction.CorrectionRepository;
 import com.cashtracker.dailybalance.DailyBalance;
 import com.cashtracker.dailybalance.DailyBalanceRepository;
-import com.cashtracker.transaction.DailyAmountSum;
-import com.cashtracker.transaction.TransactionRepository;
+import com.cashtracker.dailybalance.ExpectedMovement;
+import com.cashtracker.dailybalance.UnpairedSpendService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -66,13 +66,13 @@ class BalancePredictionServiceTest {
     private static final long AUGUST_RATE = -1_000;
 
     /** The sample window's width, for tests that work a rate out in the open. */
-    private static final int WINDOW = BalancePredictionService.WINDOW_DAYS;
+    private static final int WINDOW = ExpectedMovement.WINDOW_DAYS;
 
     @Mock
     private DailyBalanceRepository dailyBalanceRepository;
 
     @Mock
-    private TransactionRepository transactionRepository;
+    private UnpairedSpendService unpairedSpend;
 
     @Mock
     private CorrectionRepository correctionRepository;
@@ -86,16 +86,17 @@ class BalancePredictionServiceTest {
     private BalancePredictionService service;
 
     private final Map<LocalDate, DailyBalance> stored = new LinkedHashMap<>();
-    private final List<DailyAmountSum> movements = new ArrayList<>();
+    /** What each day cost that no correction accounts for, keyed by the day's id. */
+    private final Map<Long, Long> movements = new LinkedHashMap<>();
     private long nextId = 1;
 
     @BeforeEach
     void setUp() {
-        service = new BalancePredictionService(dailyBalanceRepository, transactionRepository,
+        service = new BalancePredictionService(dailyBalanceRepository, unpairedSpend,
                 correctionRepository, categoryRepository, parser);
         // Answered rather than returned: the store is filled by each test after this runs.
         when(dailyBalanceRepository.findAll()).thenAnswer(invocation -> new ArrayList<>(stored.values()));
-        when(transactionRepository.sumUnpairedAmountsPerDay()).thenReturn(movements);
+        when(unpairedSpend.perDay()).thenReturn(movements);
         when(correctionRepository.findByDailyBalanceIdIn(anyCollection())).thenReturn(List.of());
         when(categoryRepository.findByName(anyString()))
                 .thenAnswer(invocation -> Optional.of(new Category(invocation.getArgument(0))));
@@ -135,7 +136,7 @@ class BalancePredictionServiceTest {
     void carriesTheBalanceForwardByTheAverageOfSixMonthlyWeeklyRates() {
         // Six reviewed sample weeks, one per month back from 2026-09-05. Each centre date carries a
         // single 7 000, so every week rates at 7 000 / 7 = 1 000 a day, and so does their average.
-        for (int monthsBack = 1; monthsBack <= BalancePredictionService.SAMPLES; monthsBack++) {
+        for (int monthsBack = 1; monthsBack <= ExpectedMovement.SAMPLES; monthsBack++) {
             reviewedWeekAround(LocalDate.of(2026, 9, 5).minusMonths(monthsBack), 7_000);
         }
         DailyBalance dayBefore = settled(LocalDate.of(2026, 9, 4), 500_000);
@@ -176,6 +177,25 @@ class BalancePredictionServiceTest {
     }
 
     @Test
+    void countsEverySampleBackFromTheDayAskedAboutSoAShortMonthDoesNotCostTheWalkTheDate() {
+        // From the 31st the first centre clamps to 2026-09-30, September being a day short, and the
+        // second has to come back to 2026-08-31 rather than carry the 30th on for the rest of the
+        // walk. These are the two weeks a centre of the 31st reads; July holds no row either way,
+        // so the walk stops there.
+        reviewedWeekAround(LocalDate.of(2026, 9, 30), -7_000);
+        reviewedWeekAround(LocalDate.of(2026, 8, 31), 0);
+        // The last day of the August window -- outside the one a walk slipped to the 30th would read.
+        movements.put(stored.get(LocalDate.of(2026, 9, 3)).getId(), -21_000L);
+        settled(LocalDate.of(2026, 10, 30), 500_000);
+        predicted(LocalDate.of(2026, 10, 31), 0);
+
+        service.fillPredictedDays(TODAY, List.of());
+
+        // -7 000 and -21 000 over seven days each, averaged: (-1 000 + -3 000) / 2.
+        assertThat(balanceOn(LocalDate.of(2026, 10, 31))).isEqualTo(498_000);
+    }
+
+    @Test
     void dividesASampleWeekBySevenDaysAndNotByTheDaysStored() {
         // Four of the seven days exist, worth -14 000 between them. Over seven days that is -2 000
         // a day, not the -3 500 that dividing by the four stored would give.
@@ -186,13 +206,39 @@ class BalancePredictionServiceTest {
                 LocalDate.of(2026, 8, 8))) {
             settled(date, 0).setReviewed(true);
         }
-        movements.add(new DailyAmountSum(stored.get(LocalDate.of(2026, 8, 5)).getId(), -14_000L));
+        movements.put(stored.get(LocalDate.of(2026, 8, 5)).getId(), -14_000L);
         settled(LocalDate.of(2026, 9, 4), 500_000);
         predicted(LocalDate.of(2026, 9, 5), 0);
 
         service.fillPredictedDays(TODAY, List.of());
 
         assertThat(balanceOn(LocalDate.of(2026, 9, 5))).isEqualTo(498_000);
+    }
+
+    @Test
+    void roundsAWeeksRateToTheNearestForintRatherThanTruncatingIt() {
+        // One sample week worth -10 000, which is -1 428.57 a day. The nearest forint is -1 429;
+        // integer division would call it -1 428 and lose most of a forint every projected day.
+        reviewedWeekAround(LocalDate.of(2026, 8, 5), -10_000);
+        settled(LocalDate.of(2026, 9, 4), 500_000);
+        predicted(LocalDate.of(2026, 9, 5), 0);
+
+        service.fillPredictedDays(TODAY, List.of());
+
+        assertThat(balanceOn(LocalDate.of(2026, 9, 5))).isEqualTo(498_571);
+    }
+
+    @Test
+    void roundsAWeekOfIncomeToTheNearestForintToo() {
+        // The mirror of the test above: +10 000 over the week is +1 428.57 a day, and rounds up to
+        // +1 429 rather than being cut back to +1 428.
+        reviewedWeekAround(LocalDate.of(2026, 8, 5), 10_000);
+        settled(LocalDate.of(2026, 9, 4), 500_000);
+        predicted(LocalDate.of(2026, 9, 5), 0);
+
+        service.fillPredictedDays(TODAY, List.of());
+
+        assertThat(balanceOn(LocalDate.of(2026, 9, 5))).isEqualTo(501_429);
     }
 
     @Test
@@ -457,7 +503,7 @@ class BalancePredictionServiceTest {
                 date = date.plusDays(1)) {
             DailyBalance day = settled(date, 0);
             day.setReviewed(true);
-            movements.add(new DailyAmountSum(day.getId(), -1_000L));
+            movements.put(day.getId(), -1_000L);
         }
     }
 
@@ -557,18 +603,18 @@ class BalancePredictionServiceTest {
         for (int dayOfMonth = 1; dayOfMonth <= 31; dayOfMonth++) {
             DailyBalance day = settled(LocalDate.of(2026, 8, dayOfMonth), 0);
             day.setReviewed(true);
-            movements.add(new DailyAmountSum(day.getId(), -1_000L));
+            movements.put(day.getId(), -1_000L);
         }
     }
 
     /** A reviewed seven-day window centred on {@code centre}, with {@code amount} on the centre. */
     private void reviewedWeekAround(LocalDate centre, long amount) {
-        for (int offset = -BalancePredictionService.WINDOW_RADIUS;
-                offset <= BalancePredictionService.WINDOW_RADIUS;
+        for (int offset = -ExpectedMovement.WINDOW_RADIUS;
+                offset <= ExpectedMovement.WINDOW_RADIUS;
                 offset++) {
             settled(centre.plusDays(offset), 0).setReviewed(true);
         }
-        movements.add(new DailyAmountSum(stored.get(centre).getId(), amount));
+        movements.put(stored.get(centre).getId(), amount);
     }
 
     private DailyBalance settled(LocalDate date, long balance) {

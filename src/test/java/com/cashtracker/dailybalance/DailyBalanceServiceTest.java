@@ -19,6 +19,7 @@ import com.cashtracker.transaction.TransactionRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -43,6 +44,9 @@ class DailyBalanceServiceTest {
 
     @Mock
     private CategoryRepository categoryRepository;
+
+    @Mock
+    private UnpairedSpendService unpairedSpend;
 
     @InjectMocks
     private DailyBalanceService service;
@@ -69,9 +73,22 @@ class DailyBalanceServiceTest {
     void mapsEntitiesToDtos() {
         when(repository.findByDateGreaterThanEqualAndDateLessThanOrderByDateAsc(any(), any()))
                 .thenReturn(List.of(new DailyBalance(LocalDate.of(2026, 8, 19), 4818549, true, false, true)));
+        when(unpairedSpend.forDays(any())).thenReturn(Map.of(LocalDate.of(2026, 8, 19), -3200L));
 
         assertThat(service.findInRange(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31)))
-                .containsExactly(new DailyBalanceDto(LocalDate.of(2026, 8, 19), 4818549, true, false, true));
+                .containsExactly(new DailyBalanceDto(LocalDate.of(2026, 8, 19), 4818549, true, false, true, -3200));
+    }
+
+    /** A day the calculator says nothing about spent nothing -- there is no such thing as unknown. */
+    @Test
+    void readsADayMissingFromTheSpendMapAsHavingSpentNothing() {
+        when(repository.findByDateGreaterThanEqualAndDateLessThanOrderByDateAsc(any(), any()))
+                .thenReturn(List.of(new DailyBalance(LocalDate.of(2026, 8, 19), 4818549, true, false, true)));
+        when(unpairedSpend.forDays(any())).thenReturn(Map.of());
+
+        assertThat(service.findInRange(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31)))
+                .singleElement()
+                .satisfies(day -> assertThat(day.unpairedSpend()).isZero());
     }
 
     @Test
@@ -84,6 +101,7 @@ class DailyBalanceServiceTest {
     void collectsTheTransactionsAndCorrectionsOfTheRequestedDay() {
         DailyBalance day = new DailyBalance(DATE, 4818549, false, false, false);
         when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(unpairedSpend.forDay(day)).thenReturn(-2700L);
         Category groceries = new Category("Elelmiszer");
         when(transactionRepository.findByDailyBalanceIdOrderByTransactionDateTimeAscIdAsc(day.getId()))
                 .thenReturn(List.of(new Transaction(day, "kartyas vasarlas",
@@ -93,7 +111,7 @@ class DailyBalanceServiceTest {
 
         DayDetailsDto details = service.findDetails(DATE).orElseThrow();
 
-        assertThat(details.balance()).isEqualTo(new DailyBalanceDto(DATE, 4818549, false, false, false));
+        assertThat(details.balance()).isEqualTo(new DailyBalanceDto(DATE, 4818549, false, false, false, -2700));
         assertThat(details.transactions()).singleElement()
                 .satisfies(transaction -> {
                     assertThat(transaction.amount()).isEqualTo(-3200);
@@ -118,9 +136,10 @@ class DailyBalanceServiceTest {
         DailyBalance day = new DailyBalance(DATE, 4818549, false, false, false);
         when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
         when(repository.save(day)).thenAnswer(invocation -> invocation.getArgument(0));
+        when(unpairedSpend.forDay(day)).thenReturn(-2700L);
 
         assertThat(service.setReviewed(DATE, true)).get()
-                .isEqualTo(new DailyBalanceDto(DATE, 4818549, false, false, true));
+                .isEqualTo(new DailyBalanceDto(DATE, 4818549, false, false, true, -2700));
         assertThat(day.isReviewed()).isTrue();
     }
 

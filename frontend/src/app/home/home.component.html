@@ -138,6 +138,36 @@
                   (change)="setReviewed(day, $event)"
                 />
 
+                <!-- What the day cost that no correction accounts for. On a settled day that is
+                     measured -- its transactions less what the corrections claiming them are worth,
+                     the remainder of a part-claimed one included. On a day still ahead it is the
+                     figure the projection built its balance from, so the column reads down the list
+                     as one thing: what a day cost, then what a day is expected to cost. Nothing at
+                     all shows as a dash rather than "0 Ft", quiet days being most of the list. -->
+                @if (day.balance; as balance) {
+                  <span
+                    class="spend"
+                    [class.predicted]="balance.predicted"
+                    [class.none]="!balance.unpairedSpend"
+                    [title]="
+                      balance.predicted
+                        ? 'Előrejelzett napi költés'
+                        : 'Korrekcióval nem fedett költés'
+                    "
+                  >
+                    @if (balance.unpairedSpend) {
+                      {{
+                        balance.unpairedSpend
+                          | currency: formats.currency : 'symbol' : formats.currencyDigits
+                      }}
+                    } @else {
+                      —
+                    }
+                  </span>
+                } @else {
+                  <span class="spend none">—</span>
+                }
+
                 <button
                   type="button"
                   class="details"

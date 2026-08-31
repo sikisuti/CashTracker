@@ -43,14 +43,15 @@ class DailyBalanceControllerTest {
     @Test
     void returnsBalancesForTheRequestedRangeWithIsoDates() throws Exception {
         when(service.findInRange(any(), any())).thenReturn(
-                List.of(new DailyBalanceDto(LocalDate.of(2026, 8, 19), 4818549, false, true, false)));
+                List.of(new DailyBalanceDto(LocalDate.of(2026, 8, 19), 4818549, false, true, false, -12345)));
 
         mockMvc.perform(get("/api/daily-balances").param("from", "2026-08-01").param("to", "2026-08-31"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].date").value("2026-08-19"))
                 .andExpect(jsonPath("$[0].balance").value(4818549))
                 .andExpect(jsonPath("$[0].predicted").value(true))
-                .andExpect(jsonPath("$[0].reviewed").value(false));
+                .andExpect(jsonPath("$[0].reviewed").value(false))
+                .andExpect(jsonPath("$[0].unpairedSpend").value(-12345));
 
         verify(service).findInRange(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31));
     }
@@ -72,7 +73,7 @@ class DailyBalanceControllerTest {
     @Test
     void returnsTheTransactionsAndCorrectionsOfOneDay() throws Exception {
         when(service.findDetails(DATE)).thenReturn(Optional.of(new DayDetailsDto(
-                new DailyBalanceDto(DATE, 4818549, false, false, true),
+                new DailyBalanceDto(DATE, 4818549, false, false, true, -3700),
                 List.of(new TransactionDto(7L, DATE, "kartyas vasarlas",
                         LocalDateTime.of(2026, 8, 19, 10, 30), -3200, "1234", "Bolt", "kenyer", "Elelmiszer")),
                 List.of(new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of())))));
@@ -97,7 +98,7 @@ class DailyBalanceControllerTest {
     @Test
     void marksADayReviewed() throws Exception {
         when(service.setReviewed(DATE, true))
-                .thenReturn(Optional.of(new DailyBalanceDto(DATE, 4818549, false, false, true)));
+                .thenReturn(Optional.of(new DailyBalanceDto(DATE, 4818549, false, false, true, -3700)));
 
         mockMvc.perform(patch("/api/daily-balances/2026-08-19")
                         .contentType(APPLICATION_JSON)

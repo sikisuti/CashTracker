@@ -164,10 +164,11 @@ reloads nothing.
 
 A projected day moves by **two** things added together: what days around that time of the month
 have historically cost, and the recurring corrections the predictions file describes. The two do
-not overlap, and that is the point. The historical figure is taken over transactions *no correction
-claims*, and a planned, recurring movement is exactly the kind that gets a correction written
-against it when it lands — so the average measures the unplanned remainder and the file supplies
-the planned part, rather than both counting the same salary. (Verified against the real database:
+not overlap, and that is the point. The historical figure is taken over what *no correction
+accounts for* (`UnpairedSpendService#perDay`, below), and a planned, recurring movement is exactly
+the kind that gets a correction written against it when it lands — so the average measures the
+unplanned remainder and the file supplies the planned part, rather than both counting the same
+salary. (Verified against the real database:
 `sum(unpaired incoming)` is exactly zero in every month, i.e. every salary and transfer is claimed
 by a correction. Without the file the projection is spending-only and falls off a cliff.)
 
@@ -177,9 +178,13 @@ behind — to the end of the month a year past today, creating the days in betwe
 yet (predicted, unreviewed). Adding both parts to the day before's balance gives the day's own, so
 `balance` stays a running total on predicted days as it is on settled ones.
 
-*The historical half.* Each day's is the average of up to six samples taken one, two, three… months
-back from it; each sample is the week centred on that date (±3 days) divided by seven, over the
-transactions no correction claims. Sampling the same date in earlier months rather than the immediately preceding days is what makes
+*The historical half.* `ExpectedMovement` (in `dailybalance`, not `prediction` — the day list asks
+it too, see below) works it out. Each day's is the average of up to six samples taken one, two,
+three… months back from it, every one of them counted back from the day itself rather than a month
+at a time from the date reached, so a month too short for the day of the month clamps without
+costing the walk that date for good; each sample is the week centred on that date (±3 days) divided
+by seven and rounded half up, over what no correction accounts for — truncating would shave every
+sample towards zero and a year of projected days adds that up. Sampling the same date in earlier months rather than the immediately preceding days is what makes
 the figure follow the shape of a month — a projection for the 5th is built from earlier 5ths, so a
 salary or a rent landing then is in the sample rather than smeared across it. A sample is only
 taken from a week whose **last day is reviewed**: an unreviewed week may hold only part of what
@@ -197,7 +202,28 @@ days after it build on, so a manually set figure shifts the whole projection fol
 The whole of `daily_balances` and one grouped per-day total
 (`TransactionRepository#sumUnpairedAmountsPerDay`) are read once and the rest is done in memory:
 consecutive sample windows overlap in six days out of seven, so a query per window would be
-thousands of them for a year's projection.
+thousands of them for a year's projection. `ExpectedMovement` holds that map rather than copying
+it, and the run relies on that: it adds the days it creates to the same map as it walks forward, so
+a day it created is a day that *exists* to a later day's samples — unreviewed, hence never sampled,
+but not the gap in the record that would cut a walk short.
+
+**Unpaired spend**: what a day cost that no correction accounts for. `UnpairedSpendService` owns
+the one definition of it, and everything asking comes there — the last column of the day rows (via
+a field on `DailyBalanceDto`) and the history the projection averages.
+
+A day's is its transactions added up (`TransactionRepository#sumAmountsPerDay`) less what the
+corrections claiming any of them are worth (`CorrectionRepository#sumPairedAmountsPerDay`), the two
+grouped over the whole table and subtracted in memory. The subtraction is by **amount**, not by
+row: a correction need not be worth the whole of the transaction it claims — a bank charge split
+across two categories, a withdrawal only part of which was a known expense — and the remainder is
+spending like any other. Filtering to "transactions no correction touched" instead loses that
+remainder, and loses it silently; the query that did so is gone. Corrections claiming nothing take
+no part, being adjustments in their own right that no transaction answers to.
+
+A predicted day has no transactions to add up, so the column shows `ExpectedMovement` — the same
+figure the projection built its balance from. One mild seam remains: a predicted day inside the
+buffer has its figure recomputed from history as it stands now, which need not be what the run that
+wrote that day's balance used.
 
 *The predictions file* (`CorrectionDefinitionParser` → `CorrectionDefinition`) is one JSON object
 per line, not a JSON document — hence read a line at a time, as UTF-8, skipping blank lines and
@@ -209,7 +235,7 @@ recurrences, and an optional span:
 | --- | --- |
 | `month` + `monthDay` | once a year, on that date |
 | `day` | once a month, on that day |
-| `dayOfWeek` | once a week, Monday = 1 … Sunday = 7 |
+| `dayOfWeek` | once a week, Monday = 0 … Sunday = 6 |
 
 Exactly one of the three, which the record's constructor enforces. `startDate` is inclusive and
 `endDate` **exclusive** — the file itself says so, writing a figure that changed as two lines whose
@@ -249,6 +275,11 @@ hand-format any of that. All user-visible strings are written in Hungarian direc
 templates (no i18n extraction), and the shared `FORMATS` constant in the same file holds the
 display formats (`yyyy MMM dd` for dates, `yyyy MMMM` for month headings, whole-forint currency)
 so they cannot drift between templates.
+
+A day row runs date, balance, review checkbox, unpaired spend, details arrow. The spend column is
+right-aligned where the balance beside it is left-aligned — it is the one figures are scanned down
+the list and compared — and it renders a dash rather than "0 Ft" for a day that spent nothing,
+quiet days being most of the list. A predicted day's figure is italic and muted, as its balance is.
 
 The home page shows a day's detail in a panel pinned beside the month list
 (`day-details-panel`), not in a modal, with an SVG elbow drawn in the gutter from the selected row

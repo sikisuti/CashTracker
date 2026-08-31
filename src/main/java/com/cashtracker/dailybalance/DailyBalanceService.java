@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -24,23 +25,36 @@ public class DailyBalanceService {
     private final TransactionRepository transactionRepository;
     private final CorrectionRepository correctionRepository;
     private final CategoryRepository categoryRepository;
+    private final UnpairedSpendService unpairedSpend;
 
     public DailyBalanceService(DailyBalanceRepository repository, TransactionRepository transactionRepository,
-            CorrectionRepository correctionRepository, CategoryRepository categoryRepository) {
+            CorrectionRepository correctionRepository, CategoryRepository categoryRepository,
+            UnpairedSpendService unpairedSpend) {
         this.repository = repository;
         this.transactionRepository = transactionRepository;
         this.correctionRepository = correctionRepository;
         this.categoryRepository = categoryRepository;
+        this.unpairedSpend = unpairedSpend;
     }
 
-    /** Daily balances in the closed date range {@code [from, to]}, oldest first. */
+    /**
+     * Daily balances in the closed date range {@code [from, to]}, oldest first, each carrying the
+     * spending no correction accounts for. That figure is worked out for the whole range at once
+     * rather than day by day: both halves of it are read from grouped totals over the whole table,
+     * so asking for one day costs what asking for a year does.
+     */
+    @Transactional(readOnly = true)
     public List<DailyBalanceDto> findInRange(LocalDate from, LocalDate to) {
         if (from.isAfter(to)) {
             throw new IllegalArgumentException("'from' (" + from + ") must not be after 'to' (" + to + ")");
         }
 
-        return repository.findByDateGreaterThanEqualAndDateLessThanOrderByDateAsc(from, to.plusDays(1)).stream()
-                .map(DailyBalanceDto::from)
+        List<DailyBalance> balances =
+                repository.findByDateGreaterThanEqualAndDateLessThanOrderByDateAsc(from, to.plusDays(1));
+        Map<LocalDate, Long> spend = unpairedSpend.forDays(balances);
+
+        return balances.stream()
+                .map(balance -> DailyBalanceDto.from(balance, spend.getOrDefault(balance.getDate(), 0L)))
                 .toList();
     }
 
@@ -48,7 +62,7 @@ public class DailyBalanceService {
     @Transactional(readOnly = true)
     public Optional<DayDetailsDto> findDetails(LocalDate date) {
         return repository.findByDate(date).map(balance -> new DayDetailsDto(
-                DailyBalanceDto.from(balance),
+                DailyBalanceDto.from(balance, unpairedSpend.forDay(balance)),
                 transactionRepository.findByDailyBalanceIdOrderByTransactionDateTimeAscIdAsc(balance.getId()).stream()
                         .map(TransactionDto::from)
                         .toList(),
@@ -62,7 +76,8 @@ public class DailyBalanceService {
     public Optional<DailyBalanceDto> setReviewed(LocalDate date, boolean reviewed) {
         return repository.findByDate(date).map(balance -> {
             balance.setReviewed(reviewed);
-            return DailyBalanceDto.from(repository.save(balance));
+            DailyBalance saved = repository.save(balance);
+            return DailyBalanceDto.from(saved, unpairedSpend.forDay(saved));
         });
     }
 

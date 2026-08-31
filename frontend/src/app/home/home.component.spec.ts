@@ -25,6 +25,7 @@ describe('HomeComponent', () => {
     balanceSetManually: false,
     predicted: false,
     reviewed: false,
+    unpairedSpend: -100 * day,
     ...overrides,
   });
 
@@ -150,7 +151,7 @@ describe('HomeComponent', () => {
     expect(days[1].querySelector('.balance').textContent).toContain('—');
   });
 
-  it('should lay a day row out as date, balance, reviewed checkbox and details button', () => {
+  it('should lay a day row out as date, balance, reviewed checkbox, spend and details button', () => {
     const fixture = render([balanceOn(1)]);
 
     const columns = fixture.nativeElement.querySelector('.day-list .day').children;
@@ -158,8 +159,40 @@ describe('HomeComponent', () => {
       'date',
       'balance',
       'review',
+      'spend',
       'details',
     ]);
+  });
+
+  it('should show what a settled day cost that no correction accounts for', () => {
+    const fixture = render([balanceOn(1, { unpairedSpend: -2538 })]);
+
+    const spend = fixture.nativeElement.querySelector('.day-list .day .spend');
+    expect(spend.textContent.trim()).toBe(`-2${NBSP}538${NBSP}Ft`);
+    expect(spend.getAttribute('title')).toBe('Korrekcióval nem fedett költés');
+  });
+
+  it('should mark the spend of a predicted day as the projection it is', () => {
+    const fixture = render([balanceOn(1, { predicted: true, unpairedSpend: -4107 })]);
+
+    const spend = fixture.nativeElement.querySelector('.day-list .day .spend');
+    expect(spend.classList.contains('predicted')).toBe(true);
+    expect(spend.getAttribute('title')).toBe('Előrejelzett napi költés');
+  });
+
+  it('should dash a day that spent nothing rather than writing out a zero', () => {
+    const fixture = render([balanceOn(1, { unpairedSpend: 0 })]);
+
+    const spend = fixture.nativeElement.querySelector('.day-list .day .spend');
+    expect(spend.textContent.trim()).toBe('—');
+    expect(spend.classList.contains('none')).toBe(true);
+  });
+
+  it('should dash the spend of a day the database has no row for', () => {
+    const fixture = render([balanceOn(1)]);
+
+    const days = fixture.nativeElement.querySelectorAll('.day-list .day');
+    expect(days[1].querySelector('.spend').textContent.trim()).toBe('—');
   });
 
   it('should date a day row in full, without the weekday', () => {

@@ -48,11 +48,30 @@ class CorrectionDefinitionParserTest {
     }
 
     @Test
-    void readsDayOfWeekAsMondayThroughSunday() {
+    void readsDayOfWeekAsMondayThroughSundayCountedFromZero() {
         assertThat(parse("{\"category\":\"Ruházat\",\"subCategory\":\"Ruha\",\"dayOfWeek\":4,\"amount\":-10000}"))
                 .singleElement()
                 .extracting(CorrectionDefinition::dayOfWeek)
-                .isEqualTo(DayOfWeek.THURSDAY);
+                .isEqualTo(DayOfWeek.FRIDAY);
+    }
+
+    /** The whole week, since the file counts from zero where {@link DayOfWeek} counts from one. */
+    @Test
+    void readsEveryWeekdayNumberTheFileCanCarry() {
+        assertThat(List.of(0, 1, 2, 3, 4, 5, 6).stream().map(this::weekdayFor).toList())
+                .containsExactly(
+                        DayOfWeek.MONDAY,
+                        DayOfWeek.TUESDAY,
+                        DayOfWeek.WEDNESDAY,
+                        DayOfWeek.THURSDAY,
+                        DayOfWeek.FRIDAY,
+                        DayOfWeek.SATURDAY,
+                        DayOfWeek.SUNDAY);
+    }
+
+    private DayOfWeek weekdayFor(int dayOfWeek) {
+        return parse("{\"category\":\"Kutya\",\"subCategory\":\"Kutya\",\"dayOfWeek\":" + dayOfWeek
+                + ",\"amount\":-1}").getFirst().dayOfWeek();
     }
 
     /** The file quotes the month on some lines and not on others; both mean the same month. */
@@ -121,10 +140,15 @@ class CorrectionDefinitionParserTest {
                 .withMessageContaining("2026-13-01");
     }
 
+    /** 7 is the one to guard: it is a weekday under {@link DayOfWeek} but off the end here. */
     @Test
-    void rejectsADayOfWeekOutsideMondayToSunday() {
+    void rejectsADayOfWeekOutsideZeroToSix() {
         assertThatExceptionOfType(PredictionFileException.class)
-                .isThrownBy(() -> parse("{\"category\":\"Kutya\",\"subCategory\":\"Kutya\",\"dayOfWeek\":8,"
+                .isThrownBy(() -> parse("{\"category\":\"Kutya\",\"subCategory\":\"Kutya\",\"dayOfWeek\":7,"
+                        + "\"amount\":-1}"))
+                .withMessageContaining("dayOfWeek");
+        assertThatExceptionOfType(PredictionFileException.class)
+                .isThrownBy(() -> parse("{\"category\":\"Kutya\",\"subCategory\":\"Kutya\",\"dayOfWeek\":-1,"
                         + "\"amount\":-1}"))
                 .withMessageContaining("dayOfWeek");
     }

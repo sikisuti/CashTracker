@@ -22,7 +22,14 @@ describe('DayDetailsPanelComponent', () => {
     date: new Date(2026, 7, 19),
     weekend: false,
     balance: hasBalance
-      ? { date: key, balance: 4818549, balanceSetManually: false, predicted: false, reviewed: true }
+      ? {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: true,
+          unpairedSpend: 0,
+        }
       : null,
   });
 
@@ -88,6 +95,7 @@ describe('DayDetailsPanelComponent', () => {
           balanceSetManually: true,
           predicted: true,
           reviewed: true,
+          unpairedSpend: 0,
         },
       }),
     );
@@ -348,6 +356,7 @@ describe('DayDetailsPanelComponent', () => {
           balanceSetManually: false,
           predicted: false,
           reviewed: false,
+          unpairedSpend: 0,
         },
         transactions: [transaction(7, 'Bolt'), transaction(9, 'Benzinkút')],
         corrections: [correction(3), correction(4, [7])],
@@ -419,6 +428,7 @@ describe('DayDetailsPanelComponent', () => {
             balanceSetManually: false,
             predicted: false,
             reviewed: true,
+            unpairedSpend: 0,
           },
         }),
       );
@@ -688,6 +698,7 @@ describe('DayDetailsPanelComponent', () => {
           balanceSetManually: false,
           predicted: false,
           reviewed: false,
+          unpairedSpend: 0,
         },
         transactions: [transaction(7, 'Bolt'), transaction(9, 'Benzinkút')],
         corrections: [correction(3), correction(4, [7])],
@@ -736,6 +747,7 @@ describe('DayDetailsPanelComponent', () => {
             balanceSetManually: false,
             predicted: false,
             reviewed: true,
+            unpairedSpend: 0,
           },
         }),
       );
@@ -848,6 +860,7 @@ describe('DayDetailsPanelComponent', () => {
           balanceSetManually: false,
           predicted: false,
           reviewed: false,
+          unpairedSpend: 0,
         },
         corrections: [correction(3), correction(4, [7])],
         ...overrides,
@@ -908,6 +921,7 @@ describe('DayDetailsPanelComponent', () => {
             balanceSetManually: false,
             predicted: false,
             reviewed: true,
+            unpairedSpend: 0,
           },
         }),
       );
@@ -996,6 +1010,7 @@ describe('DayDetailsPanelComponent', () => {
           balanceSetManually: false,
           predicted: false,
           reviewed: false,
+          unpairedSpend: 0,
         },
         ...overrides,
       });

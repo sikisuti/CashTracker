@@ -1,5 +1,6 @@
 package com.cashtracker.correction;
 
+import com.cashtracker.transaction.DailyAmountSum;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -44,4 +45,28 @@ public interface CorrectionRepository extends JpaRepository<Correction, Long> {
      * SQLite would not cascade. A bulk delete would leave the join rows behind.
      */
     List<Correction> findByDailyBalanceIdIn(Collection<Long> dailyBalanceIds);
+
+    /**
+     * Every day's <em>paired</em> corrections added up -- the ones re-categorising at least one of
+     * that day's transactions. The other half of the day list's spending column: subtracted from
+     * the day's transaction total, it leaves the spending no correction accounts for.
+     *
+     * <p>A correction's own amount, not the amount of the transactions it claims, and that is the
+     * point. The two agree whenever the pairing was made in the app, which rewrites the amount to
+     * their sum, but a correction brought in from CashCounter may be worth only part of the row it
+     * claims -- one bank charge split across two categories, or a cash withdrawal only some of
+     * which was a known expense. Taking off what the correction is worth counts that remainder as
+     * spending; dropping the transaction entire would lose it.
+     *
+     * <p>Corrections claiming nothing are left out: they are adjustments in their own right, not an
+     * account of a transaction, and nothing in the transaction total answers to them. Days holding
+     * no paired correction are absent from the result rather than zero.
+     */
+    @Query("""
+            select new com.cashtracker.transaction.DailyAmountSum(c.dailyBalance.id, sum(c.amount))
+            from Correction c
+            where c.pairedTransactions is not empty
+            group by c.dailyBalance.id
+            """)
+    List<DailyAmountSum> sumPairedAmountsPerDay();
 }

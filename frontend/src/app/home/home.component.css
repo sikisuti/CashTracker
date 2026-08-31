@@ -219,11 +219,12 @@
   border-top: 1px solid var(--border);
 }
 
-/* Four columns: date, balance and checkbox all packed left, details button pinned to the right
-   edge by the empty fourth track. The first two get a min-width so the checkboxes line up. */
+/* Five columns: date, balance, checkbox and the day's unpaired spend all packed left, details
+   button pinned to the right edge by the empty fifth track. The fixed-width ones give the
+   checkboxes and the two amounts a column each to line up in. */
 .day {
   display: grid;
-  grid-template-columns: auto auto auto 1fr;
+  grid-template-columns: auto auto auto auto 1fr;
   align-items: center;
   gap: 0.75rem;
   padding: 0.1875rem 0.75rem 0.1875rem 2.75rem;
@@ -238,6 +239,15 @@
 .day .balance {
   min-width: 7rem;
   text-align: left;
+}
+
+/* Right-aligned, unlike the balance beside it: these are the figures one scans down the list
+   comparing, and a ragged right edge makes that harder than a ragged left one. */
+.day .spend {
+  min-width: 7rem;
+  text-align: right;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
 }
 
 .review {
@@ -290,8 +300,14 @@
   font-style: italic;
 }
 
-.balance.none {
+.balance.none,
+.spend.none {
   color: var(--border-strong);
+}
+
+/* Same as the balance beside it: a projected figure is model output, not settled money. */
+.spend.predicted {
+  font-style: italic;
 }
 
 .day.empty .date {
@@ -384,7 +400,7 @@
   }
 }
 
-/* Narrow screens: drop the day rows' indent so the four columns still fit on one line. */
+/* Narrow screens: drop the day rows' indent so the five columns still fit on one line. */
 @media (max-width: 30rem) {
   .day {
     gap: 0.5rem;
@@ -392,7 +408,8 @@
   }
 
   .date,
-  .day .balance {
+  .day .balance,
+  .day .spend {
     min-width: 0;
   }
 }
