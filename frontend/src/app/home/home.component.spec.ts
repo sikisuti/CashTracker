@@ -452,72 +452,122 @@ describe('HomeComponent', () => {
     /** The day the correction is dragged out of; every drop below lands on another one. */
     const from = balanceOn(1);
 
-    const dragCorrection = (): void =>
-      TestBed.inject(CorrectionDragService).start({ id: 3, fromKey: from.date });
+    const dragCorrection = (fixture: ComponentFixture<HomeComponent>): void => {
+      TestBed.inject(CorrectionDragService).start({
+        id: 3,
+        fromKey: from.date,
+        comment: 'készpénz',
+      });
+      // Lets the effect that watches the gesture attach its listeners.
+      fixture.detectChanges();
+    };
 
     const rowOf = (fixture: ComponentFixture<HomeComponent>, day: number): HTMLElement =>
       fixture.nativeElement.querySelectorAll('.day-list .day')[day - 1];
 
-    /** jsdom has no DragEvent, and the handlers only ask of one what a plain event already has. */
-    const dragOver = (row: HTMLElement): Event => {
-      const event = new Event('dragover', { cancelable: true });
-      row.dispatchEvent(event);
+    /** jsdom raises no PointerEvent, so a press is a mouse event carrying what the code reads. */
+    const pointer = (type: string, x = 0, y = 0): Event =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
 
-      return event;
+    /** Carries the pointer over a day, as crossing into that row does. */
+    const over = (fixture: ComponentFixture<HomeComponent>, day: number): void => {
+      rowOf(fixture, day).dispatchEvent(pointer('pointerenter'));
+      fixture.detectChanges();
     };
 
-    /** Drags the correction over a day and drops it there, as a pointer crossing the row would. */
+    /** Carries the correction over a day and lets it go there. */
     const dropOn = (fixture: ComponentFixture<HomeComponent>, day: number): void => {
-      dragOver(rowOf(fixture, day));
-      fixture.detectChanges();
-
-      rowOf(fixture, day).dispatchEvent(new Event('drop', { cancelable: true }));
+      over(fixture, day);
+      rowOf(fixture, day).dispatchEvent(pointer('pointerup'));
       fixture.detectChanges();
     };
 
-    /** A row the browser is allowed to drop on is one whose dragover was cancelled. */
+    const isDropTarget = (fixture: ComponentFixture<HomeComponent>, day: number): boolean =>
+      rowOf(fixture, day).classList.contains('drop-target');
+
     it('should take a correction on a stored day that is still open', () => {
       const fixture = render([from, balanceOn(2)]);
-      dragCorrection();
+      dragCorrection(fixture);
 
-      expect(dragOver(rowOf(fixture, 2)).defaultPrevented).toBe(true);
+      over(fixture, 2);
 
-      fixture.detectChanges();
       expect(rowOf(fixture, 2).classList.contains('droppable')).toBe(true);
-      expect(rowOf(fixture, 2).classList.contains('drop-target')).toBe(true);
+      expect(isDropTarget(fixture, 2)).toBe(true);
     });
 
     it('should refuse the day the correction already sits on', () => {
       const fixture = render([from, balanceOn(2)]);
-      dragCorrection();
+      dragCorrection(fixture);
 
-      expect(dragOver(rowOf(fixture, 1)).defaultPrevented).toBe(false);
+      over(fixture, 1);
 
-      fixture.detectChanges();
       expect(rowOf(fixture, 1).classList.contains('droppable')).toBe(false);
+      expect(isDropTarget(fixture, 1)).toBe(false);
     });
 
     /** A settled day takes no edit to its corrections, and a day with no row has none to take. */
     it('should refuse a reviewed day and a day the database has no row for', () => {
       const fixture = render([from, balanceOn(2, { reviewed: true })]);
-      dragCorrection();
+      dragCorrection(fixture);
 
-      expect(dragOver(rowOf(fixture, 2)).defaultPrevented).toBe(false);
-      expect(dragOver(rowOf(fixture, 3)).defaultPrevented).toBe(false);
+      over(fixture, 2);
+      over(fixture, 3);
+
+      expect(isDropTarget(fixture, 2)).toBe(false);
+      expect(isDropTarget(fixture, 3)).toBe(false);
     });
 
     it('should mark nothing droppable while no correction is being dragged', () => {
       const fixture = render([from, balanceOn(2)]);
 
-      expect(dragOver(rowOf(fixture, 2)).defaultPrevented).toBe(false);
+      over(fixture, 2);
 
-      fixture.detectChanges();
       expect(fixture.nativeElement.querySelectorAll('.day-list .day.droppable')).toHaveLength(0);
+      expect(isDropTarget(fixture, 2)).toBe(false);
+    });
+
+    /** Let go anywhere but on a day: the gesture is over and nothing has moved. */
+    it('should end the gesture when the pointer is released off the list', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection(fixture);
+      over(fixture, 2);
+
+      window.dispatchEvent(pointer('pointerup'));
+      fixture.detectChanges();
+
+      expect(TestBed.inject(CorrectionDragService).dragged()).toBeNull();
+      expect(isDropTarget(fixture, 2)).toBe(false);
+      httpMock.expectNone(`/api/daily-balances/${from.date}/corrections/3/day`);
+    });
+
+    it('should abandon the move on Escape', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection(fixture);
+      over(fixture, 2);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+
+      expect(TestBed.inject(CorrectionDragService).dragged()).toBeNull();
+      httpMock.expectNone(`/api/daily-balances/${from.date}/corrections/3/day`);
+    });
+
+    /** With no drag image to carry it, this label is what says which row is in hand. */
+    it('should name the travelling correction under the pointer', () => {
+      const fixture = render([from, balanceOn(2)]);
+      dragCorrection(fixture);
+
+      expect(textOf(fixture, '.drag-ghost')).toBe('készpénz');
+
+      window.dispatchEvent(pointer('pointerup'));
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.drag-ghost')).toBeNull();
     });
 
     it('should file the correction under the day it was dropped on', () => {
       const fixture = render([from, balanceOn(2)]);
-      dragCorrection();
+      dragCorrection(fixture);
 
       dropOn(fixture, 2);
 
@@ -529,7 +579,7 @@ describe('HomeComponent', () => {
     /** The panel showing the day it left reads this, and only then stops listing the row. */
     it('should report the move only once it is stored', () => {
       const fixture = render([from, balanceOn(2)]);
-      dragCorrection();
+      dragCorrection(fixture);
       dropOn(fixture, 2);
 
       const drag = TestBed.inject(CorrectionDragService);
@@ -546,14 +596,14 @@ describe('HomeComponent', () => {
       });
       fixture.detectChanges();
 
-      expect(drag.movedAway()).toEqual({ id: 3, fromKey: from.date });
-      // The drag is over as soon as the row was let go, whatever the answer turns out to be.
+      expect(drag.movedAway()).toEqual({ id: 3, fromKey: from.date, comment: 'készpénz' });
+      // The gesture is over as soon as the row was let go, whatever the answer turns out to be.
       expect(drag.dragged()).toBeNull();
     });
 
     it('should say so in Hungarian when the move fails, leaving the correction where it is', () => {
       const fixture = render([from, balanceOn(2)]);
-      dragCorrection();
+      dragCorrection(fixture);
       dropOn(fixture, 2);
 
       httpMock
@@ -567,7 +617,7 @@ describe('HomeComponent', () => {
 
     it('should store nothing when the row is dropped on a day that refuses it', () => {
       const fixture = render([from, balanceOn(2, { reviewed: true })]);
-      dragCorrection();
+      dragCorrection(fixture);
 
       dropOn(fixture, 2);
 

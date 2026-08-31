@@ -22,6 +22,9 @@ import { NewCorrectionDialogComponent } from './new-correction-dialog.component'
 /** The edits a single correction row offers, named so a failed one can be reported as itself. */
 type RowEdit = 'pair' | 'unpair' | 'delete';
 
+/** How far the pointer has to travel off a grip before the press counts as a drag, in pixels. */
+const MOVE_THRESHOLD = 4;
+
 /**
  * A day's stored rows, shown beside the month list rather than over it. The same instance serves
  * every selection, so the load is driven by an effect rather than by `ngOnInit`. It deliberately
@@ -131,6 +134,7 @@ export class DayDetailsPanelComponent {
     inject(DestroyRef).onDestroy(() => {
       this.pending?.unsubscribe();
       this.rowRequest?.unsubscribe();
+      this.stopWaiting();
     });
   }
 
@@ -276,30 +280,63 @@ export class DayDetailsPanelComponent {
     return this.dayOpen() && !correction.pairedTransactionIds.length;
   }
 
-  /**
-   * Picks a correction up. What is stored is the move's target, decided by the month list once the
-   * row is dropped on a day -- so all this does is say which row is travelling.
-   */
-  protected startMove(correction: DayCorrection, row: HTMLElement, event: DragEvent): void {
-    this.correctionDrag.start({ id: correction.id, fromKey: this.key() });
+  /** Stops watching for the movement that would turn a press on the grip into a drag. */
+  private waiting: (() => void) | null = null;
 
-    const transfer = event.dataTransfer;
-    if (!transfer) {
+  /**
+   * Presses on a correction's grip. The drag does not begin here but on the first real movement:
+   * a press that never moves is a click, and shading half the month list under one would be a
+   * flicker and nothing else.
+   *
+   * <p>All this says is which row is travelling. From there the gesture belongs to the month
+   * list, which owns the days a row can land on: it follows the pointer and stores the move.
+   */
+  protected beginMove(correction: DayCorrection, event: PointerEvent): void {
+    // The left button only, and never a press something else has already claimed.
+    if (event.button !== 0 || event.defaultPrevented) {
       return;
     }
 
-    transfer.effectAllowed = 'move';
-    // Firefox starts no drag at all unless something is written here. The month list reads the
-    // correction from the drag service instead, which it can do while the drag is still going on.
-    transfer.setData('text/plain', correction.comment);
-    // Grabbed by the handle but dragged as the whole row: what travels is the correction, and the
-    // row under the pointer is what says so.
-    transfer.setDragImage?.(row, 0, 0);
+    // Stops the press selecting the text it is dragged across.
+    event.preventDefault();
+    // Touch holds the pointer to the element the press began on; released, so that the day rows
+    // the finger passes over get pointer events of their own.
+    const grip = event.target as Element;
+    if (grip.hasPointerCapture?.(event.pointerId)) {
+      grip.releasePointerCapture(event.pointerId);
+    }
+
+    const from = { x: event.clientX, y: event.clientY };
+
+    const move = (moved: PointerEvent) => {
+      if (Math.abs(moved.clientX - from.x) + Math.abs(moved.clientY - from.y) < MOVE_THRESHOLD) {
+        return;
+      }
+
+      this.stopWaiting();
+      this.correctionDrag.start({
+        id: correction.id,
+        fromKey: this.key(),
+        comment: correction.comment,
+      });
+    };
+
+    const give = () => this.stopWaiting();
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', give);
+    window.addEventListener('pointercancel', give);
+
+    this.waiting = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', give);
+      window.removeEventListener('pointercancel', give);
+    };
   }
 
-  /** The drag is over, dropped or not; whether anything was stored is the list's to report. */
-  protected endMove(): void {
-    this.correctionDrag.end();
+  private stopWaiting(): void {
+    this.waiting?.();
+    this.waiting = null;
   }
 
   /**
@@ -363,6 +400,8 @@ export class DayDetailsPanelComponent {
     this.loadFailed.set(false);
     // The form is for the day that was open, so it goes with it rather than following the panel.
     this.adding.set(false);
+    // A press waiting to become a drag was made on the day being left, not on this one.
+    this.stopWaiting();
 
     if (!hasBalance) {
       this.loading.set(false);

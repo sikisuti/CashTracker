@@ -91,19 +91,18 @@
               @for (correction of sortedCorrections(); track correction.id) {
                 <!-- Unpaired: an adjustment standing on its own rather than re-categorising a
                        transaction, so it is the one worth a second look. -->
-                <tr #row [class.unpaired]="!correction.pairedTransactionIds.length">
-                  <!-- The grip is what is draggable, not the row: the row holds a listbox, and a
-                       drag begun inside that would fight with choosing options in it. -->
+                <tr [class.unpaired]="!correction.pairedTransactionIds.length">
+                  <!-- The grip is what the row is picked up by, not the row itself: the row holds
+                       a listbox, and a drag begun inside that would fight with choosing options
+                       in it. -->
                   <td class="grip">
                     @if (canMove(correction)) {
                       <span
                         class="drag-handle"
-                        draggable="true"
                         role="button"
                         [attr.aria-label]="'Áthelyezés másik napra – ' + correction.comment"
                         title="Húzd egy másik napra a hónaplistában"
-                        (dragstart)="startMove(correction, row, $event)"
-                        (dragend)="endMove()"
+                        (pointerdown)="beginMove(correction, $event)"
                       >
                         <!-- Six dots: the grip a row is picked up by, everywhere it is drawn. -->
                         <svg

@@ -298,17 +298,31 @@ The panel is reused as the selection moves, so it loads through an effect rather
 rebuilt whenever any balance changes, and ticking a review checkbox must not re-request the open
 day.
 
-A correction is filed under another day by dragging it out of the panel and dropping it on a row
-of the month list (`PUT …/corrections/{id}/day`). Only a correction that claims no transaction
-offers the grip: its pairings are its own day's transactions, and those do not travel with it, so
-the server refuses the move as well. The drag is grabbed by that grip rather than by the row,
-which holds the pairing listbox and would otherwise fight the drag for the same gesture. Since the
-two ends of it are separate components, what is being dragged travels through
-[correction-drag.service.ts](frontend/src/app/home/correction-drag.service.ts) rather than through
-the drag's own `dataTransfer`, which cannot be read until the drop — the list has to know *during*
-the drag which days will take the row (a stored, unreviewed day that is not the one it came from;
-every other row simply refuses the drop). The list is what stores the move, being where the drop
-happens, and the panel drops the row from its list only once that is done.
+A correction is filed under another day by dragging it out of the panel onto a row of the month
+list (`PUT …/corrections/{id}/day`). Only a correction that claims no transaction offers the grip:
+its pairings are its own day's transactions, and those do not travel with it, so the server
+refuses the move as well. The row is picked up by that grip rather than anywhere on the row, which
+holds the pairing listbox and would otherwise fight the gesture for the same press.
+
+**Pointer events, never HTML5 drag and drop.** The native kind froze the tab on this page the
+instant a drag began — with one month expanded, no drag image of our own, and every other drag in
+the same browser working — and it froze before an event reached the app, so there was nothing to
+catch or work around. Nothing here sets `draggable`; if it comes back, so does the freeze. What
+replaced it is smaller anyway: a press on the grip, a drag from the first movement past a few
+pixels (a press that never moves is a click, and shading half the list under one is a flicker),
+`pointerenter`/`pointerup` on the day rows, and Escape or a release anywhere else to abandon it.
+The gesture is also the only kind a test can raise the way the browser does, which the drag events
+never were.
+
+The panel does no more than say which row is travelling, through
+[correction-drag.service.ts](frontend/src/app/home/correction-drag.service.ts); from there the
+gesture is the month list's, since the list owns the days a row can land on (a stored, unreviewed
+day that is not the one it came from — every other row takes nothing). The list follows the
+pointer, stores the move, and reports it back so the panel stops listing the row. Its window
+listeners are added while a correction is in hand and not before: bound in the template they would
+run change detection over the whole month list on every pointer move. The label that follows the
+pointer is placed by writing to the element rather than through a signal, for the same reason, and
+is hidden until that first placement rather than flashing at the corner of the screen.
 
 Standalone Angular components (no NgModules), calling `/api/*` through injected
 `HttpClient` services (`inject()`-style DI, e.g.

@@ -5,20 +5,24 @@ export interface DraggedCorrection {
   id: number;
   /** ISO `YYYY-MM-DD` of the day it is being dragged out of. */
   fromKey: string;
+  /** What the row says, so the list can show what is travelling under the pointer. */
+  comment: string;
 }
 
 /**
  * The correction being dragged from one day to another, shared by the two components at either
- * end of the drag: the day panel, where the row is picked up, and the month list, where it is
- * dropped.
+ * end of the gesture: the day panel, where the row is picked up, and the month list, which the
+ * pointer is carried across and where the move is stored.
  *
- * <p>The drag's own `dataTransfer` cannot serve here. What it carries is unreadable until the
- * drop, and the list has to know while the drag is still going on -- that is when it shades the
- * days that will take the row and refuses the ones that will not.
+ * <p>The gesture is built on pointer events rather than HTML5 drag and drop. The native kind hung
+ * the renderer on this page the moment a drag began -- before an event reached the app, so with
+ * nothing to catch or work around -- and it brings a drag image, a `dataTransfer` unreadable until
+ * the drop and, on Windows, the system's own modal drag loop, none of which this needs. Pointer
+ * events are also the only kind that can be exercised in a test the way the browser raises them.
  *
- * <p>The move itself is stored by the list, which is where the drop happens and where a failure
- * is reported; {@link movedAway} is how the panel hears of it, so the row leaves the day it came
- * from once it is actually filed under another one.
+ * <p>The panel does no more than say which row is travelling: the list owns the days a row can
+ * land on, so from `start` onwards the gesture is the list's -- it follows the pointer, decides
+ * what will take the row, and stores the move. {@link movedAway} is how the panel hears of it.
  */
 @Injectable({ providedIn: 'root' })
 export class CorrectionDragService {
@@ -35,7 +39,7 @@ export class CorrectionDragService {
     this.picked.set(correction);
   }
 
-  /** The drag is over, dropped or not: nothing is under the pointer any more. */
+  /** The gesture is over, dropped on a day or let go anywhere else. */
   end(): void {
     this.picked.set(null);
   }

@@ -403,6 +403,10 @@
   display: flex;
   cursor: grab;
   color: var(--border-strong);
+  /* The gesture is the pointer's: nothing here is text to select, and on touch the grip must not
+     scroll the panel out from under the finger. */
+  user-select: none;
+  touch-action: none;
 }
 
 .corrections tbody tr:hover .drag-handle {

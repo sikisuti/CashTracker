@@ -111,9 +111,9 @@
                 [class.selected]="selectedKey() === day.key"
                 [class.droppable]="isDropTarget(day)"
                 [class.drop-target]="isDropHovered(day)"
-                (dragover)="allowDrop(day, $event)"
-                (dragleave)="leaveDropTarget(day, $event)"
-                (drop)="drop(day, $event)"
+                (pointerenter)="enterDropTarget(day)"
+                (pointerleave)="leaveDropTarget(day)"
+                (pointerup)="dropOn(day)"
               >
                 <span class="date">{{ day.date | date: formats.date }}</span>
 
@@ -206,6 +206,13 @@
       }
     </div>
   </aside>
+
+  <!-- What is travelling, named under the pointer: with no drag image to carry it, this is the
+       only thing on screen saying which row is in hand. Placed by the pointer, so it stays hidden
+       until the first move rather than flashing at the corner of the screen. -->
+  @if (dragged(); as correction) {
+    <span class="drag-ghost" #ghost aria-hidden="true">{{ correction.comment }}</span>
+  }
 
   @if (connector(); as line) {
     <svg class="connector" aria-hidden="true">

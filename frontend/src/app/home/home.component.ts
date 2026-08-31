@@ -117,6 +117,7 @@ export class HomeComponent {
     });
 
     afterNextRender(() => this.watchViewport());
+    this.watchGesture();
   }
 
   protected load(): void {
@@ -243,6 +244,11 @@ export class HomeComponent {
   /** The day the pointer is over while a correction is being dragged across the list. */
   private readonly hoveredKey = signal<string | null>(null);
 
+  /** The correction travelling under the pointer, for the label that follows it. */
+  protected readonly dragged = this.correctionDrag.dragged;
+
+  private readonly ghost = viewChild<ElementRef<HTMLElement>>('ghost');
+
   /**
    * Whether the correction being dragged can be dropped on this day: it needs a balance row to be
    * counted against, one not yet settled, and it must not be the day the correction already sits
@@ -260,39 +266,26 @@ export class HomeComponent {
     return this.isDropTarget(day) && this.hoveredKey() === day.key;
   }
 
-  protected allowDrop(day: DayEntry, event: DragEvent): void {
-    if (!this.isDropTarget(day)) {
-      return;
+  /** Pointer over a row: only the days that will take the correction light up. */
+  protected enterDropTarget(day: DayEntry): void {
+    if (this.isDropTarget(day)) {
+      this.hoveredKey.set(day.key);
     }
-
-    // Without this the browser takes the row for a place nothing can be dropped, and no drop
-    // event ever arrives -- however droppable the row looks.
-    event.preventDefault();
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = 'move';
-    }
-    this.hoveredKey.set(day.key);
   }
 
-  protected leaveDropTarget(day: DayEntry, event: DragEvent): void {
-    // dragleave also fires crossing between the row's own cells, and clearing on those would have
-    // the row flicker under a pointer that never left it.
-    const left = event.relatedTarget;
-    if (left instanceof Node && (event.currentTarget as HTMLElement).contains(left)) {
-      return;
-    }
-
+  /** Unlike its drag-event predecessor, this does not fire crossing between the row's own cells. */
+  protected leaveDropTarget(day: DayEntry): void {
     if (this.hoveredKey() === day.key) {
       this.hoveredKey.set(null);
     }
   }
 
   /**
-   * Files the dragged correction under the day it was dropped on. The panel it came from is told
-   * once the move is stored, so a row only leaves its day when it has actually joined another.
+   * Files the dragged correction under the day the pointer was released over. The panel it came
+   * from is told once the move is stored, so a row only leaves its day when it has joined another.
+   * A release over any other row, or anywhere off the list, only ends the gesture.
    */
-  protected drop(day: DayEntry, event: DragEvent): void {
-    event.preventDefault();
+  protected dropOn(day: DayEntry): void {
     this.hoveredKey.set(null);
 
     const dragged = this.correctionDrag.dragged();
@@ -308,6 +301,59 @@ export class HomeComponent {
       // Nothing was written, so the correction stays listed under the day it was dragged from.
       error: () => this.moveFailed.set(true),
     });
+  }
+
+  /**
+   * Everything the gesture needs that no single row can give: the label that follows the pointer,
+   * a release anywhere off the list, and Escape to think better of it. The listeners are added
+   * here rather than bound in the template, and only while a correction is actually in hand --
+   * bound in the template they would run change detection over the whole month list on every
+   * pointer move, and be listening for one the whole time the page is open.
+   */
+  private watchGesture(): void {
+    effect((onCleanup) => {
+      if (!this.correctionDrag.dragged()) {
+        return;
+      }
+
+      const follow = (event: PointerEvent) => this.moveGhost(event);
+      const give = () => this.correctionDrag.end();
+      const abandon = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') {
+          this.correctionDrag.end();
+        }
+      };
+
+      // Bubble phase, so a release over a day row reaches that row's own handler first.
+      window.addEventListener('pointermove', follow);
+      window.addEventListener('pointerup', give);
+      window.addEventListener('pointercancel', give);
+      window.addEventListener('keydown', abandon);
+
+      onCleanup(() => {
+        window.removeEventListener('pointermove', follow);
+        window.removeEventListener('pointerup', give);
+        window.removeEventListener('pointercancel', give);
+        window.removeEventListener('keydown', abandon);
+        this.hoveredKey.set(null);
+      });
+    });
+  }
+
+  /**
+   * Carries the label with the pointer. Written straight to the element rather than through a
+   * signal: this runs on every pointer move, and the position is the one thing on the page that
+   * change detection has no reason to hear about. It is also what first places the label, which
+   * is why the label is hidden until then rather than flashing at the corner of the screen.
+   */
+  private moveGhost(event: PointerEvent): void {
+    const ghost = this.ghost()?.nativeElement;
+    if (!ghost) {
+      return;
+    }
+
+    ghost.style.transform = `translate(${event.clientX + 14}px, ${event.clientY + 14}px)`;
+    ghost.style.visibility = 'visible';
   }
 
   private store(balance: DailyBalance): void {

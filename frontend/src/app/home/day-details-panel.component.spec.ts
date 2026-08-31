@@ -875,32 +875,15 @@ describe('DayDetailsPanelComponent', () => {
         (row: Element) => row.textContent!.trim(),
       );
 
-    /** jsdom carries no DataTransfer, so the drag is given one that records what it is handed. */
-    const dragEvent = (type: string) => {
-      const transfer = {
-        effectAllowed: '',
-        written: new Map<string, string>(),
-        image: null as Element | null,
-        setData(kind: string, value: string) {
-          this.written.set(kind, value);
-        },
-        setDragImage(image: Element) {
-          this.image = image;
-        },
-      };
-      const event = new Event(type);
-      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+    /** jsdom raises no PointerEvent, so a press is a mouse event carrying what the code reads. */
+    const pointer = (type: string, x: number, y: number): Event =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
 
-      return { event, transfer };
-    };
-
-    /** Picks the first movable row up, and returns what the drag was handed. */
-    const pickUp = (fixture: ComponentFixture<DayDetailsPanelComponent>) => {
-      const { event, transfer } = dragEvent('dragstart');
-      handles(fixture)[0].dispatchEvent(event);
+    /** Presses the first grip and moves far enough off it for the press to become a drag. */
+    const pickUp = (fixture: ComponentFixture<DayDetailsPanelComponent>): void => {
+      handles(fixture)[0].dispatchEvent(pointer('pointerdown', 100, 100));
+      window.dispatchEvent(pointer('pointermove', 140, 100));
       fixture.detectChanges();
-
-      return transfer;
     };
 
     /** A pairing points at this day's transactions, and those do not travel with the row. */
@@ -946,46 +929,70 @@ describe('DayDetailsPanelComponent', () => {
       );
     });
 
-    /** The month list is at the other end of the drag, and this is what it reads. */
-    it('should name the correction and the day it is leaving', () => {
+    /** The month list is at the other end of the gesture, and this is what it reads. */
+    it('should name the correction, the day it is leaving and what it says', () => {
       const fixture = render(openDay());
 
       pickUp(fixture);
 
-      expect(TestBed.inject(CorrectionDragService).dragged()).toEqual({ id: 3, fromKey: key });
+      expect(TestBed.inject(CorrectionDragService).dragged()).toEqual({
+        id: 3,
+        fromKey: key,
+        comment: 'korrekció 3',
+      });
     });
 
-    it('should drag the whole row rather than the grip it was grabbed by', () => {
+    /**
+     * The browser's own drag and drop is not used at all: it hung the renderer on this page as
+     * soon as a drag began -- before an event reached the app, so with nothing to catch. The
+     * gesture is built on pointer events instead, and the grip must stay undraggable for the
+     * browser to keep out of it.
+     */
+    it('should leave the browser no drag of its own to start', () => {
       const fixture = render(openDay());
 
-      const transfer = pickUp(fixture);
-
-      expect(transfer.effectAllowed).toBe('move');
-      expect(transfer.image).toBe(fixture.nativeElement.querySelector('.corrections tbody tr'));
+      expect(handles(fixture)[0].hasAttribute('draggable')).toBe(false);
     });
 
-    /** Firefox starts no drag at all unless the transfer is written to. */
-    it('should write the row to the transfer', () => {
+    /** A press that never moves is a click; shading the month list under one is only a flicker. */
+    it('should start nothing on a press that does not move', () => {
       const fixture = render(openDay());
+      const drag = TestBed.inject(CorrectionDragService);
 
-      expect(pickUp(fixture).written.get('text/plain')).toBe('korrekció 3');
-    });
-
-    it('should let the correction go when the drag ends', () => {
-      const fixture = render(openDay());
-      pickUp(fixture);
-
-      handles(fixture)[0].dispatchEvent(new Event('dragend'));
+      handles(fixture)[0].dispatchEvent(pointer('pointerdown', 100, 100));
+      window.dispatchEvent(pointer('pointermove', 101, 102));
       fixture.detectChanges();
 
-      expect(TestBed.inject(CorrectionDragService).dragged()).toBeNull();
+      expect(drag.dragged()).toBeNull();
+
+      window.dispatchEvent(pointer('pointerup', 101, 102));
+      fixture.detectChanges();
+
+      expect(drag.dragged()).toBeNull();
+    });
+
+    /** Let go without ever moving, the press must not turn into a drag on the next pointer move. */
+    it('should forget a press let go before it moved', () => {
+      const fixture = render(openDay());
+      const drag = TestBed.inject(CorrectionDragService);
+
+      handles(fixture)[0].dispatchEvent(pointer('pointerdown', 100, 100));
+      window.dispatchEvent(pointer('pointerup', 100, 100));
+      window.dispatchEvent(pointer('pointermove', 300, 300));
+      fixture.detectChanges();
+
+      expect(drag.dragged()).toBeNull();
     });
 
     /** The list stores the move; the row leaves this day once it has, not when it was let go. */
     it('should drop the row the list reports moved away', () => {
       const fixture = render(openDay());
 
-      TestBed.inject(CorrectionDragService).moved({ id: 3, fromKey: key });
+      TestBed.inject(CorrectionDragService).moved({
+        id: 3,
+        fromKey: key,
+        comment: 'korrekció 3',
+      });
       fixture.detectChanges();
 
       expect(commentTexts(fixture)).toEqual(['korrekció 4']);
@@ -994,7 +1001,11 @@ describe('DayDetailsPanelComponent', () => {
     it('should keep its own rows when another day is the one that lost a correction', () => {
       const fixture = render(openDay());
 
-      TestBed.inject(CorrectionDragService).moved({ id: 3, fromKey: '2026-08-20' });
+      TestBed.inject(CorrectionDragService).moved({
+        id: 3,
+        fromKey: '2026-08-20',
+        comment: 'korrekció 3',
+      });
       fixture.detectChanges();
 
       expect(commentTexts(fixture)).toEqual(['korrekció 3', 'korrekció 4']);

@@ -361,6 +361,27 @@
   background-color: var(--accent-soft);
 }
 
+/* The row travelling under the pointer, named. Fixed to the viewport and placed by script, since
+   it follows the pointer rather than anything on the page; hidden until that first placement. */
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  visibility: hidden;
+  max-width: 16rem;
+  overflow: hidden;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 /* Hover tints whatever the row already is rather than replacing it, so the weekend grey and the
    reviewed green stay readable underneath. */
 .day:hover {
