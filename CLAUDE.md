@@ -199,13 +199,13 @@ account of what happened, not ours to overwrite) and one whose `balanceSetManual
 (somebody's own figure for a day still to come). Either way the balance found there is what the
 days after it build on, so a manually set figure shifts the whole projection following it.
 
-The whole of `daily_balances` and one grouped per-day total
-(`TransactionRepository#sumUnpairedAmountsPerDay`) are read once and the rest is done in memory:
-consecutive sample windows overlap in six days out of seven, so a query per window would be
-thousands of them for a year's projection. `ExpectedMovement` holds that map rather than copying
-it, and the run relies on that: it adds the days it creates to the same map as it walks forward, so
-a day it created is a day that *exists* to a later day's samples — unreviewed, hence never sampled,
-but not the gap in the record that would cut a walk short.
+The whole of `daily_balances` and one per-day figure for the whole table
+(`UnpairedSpendService#perDay`, itself two grouped queries — see below) are read once and the rest
+is done in memory: consecutive sample windows overlap in six days out of seven, so a query per
+window would be thousands of them for a year's projection. `ExpectedMovement` holds that map
+rather than copying it, and the run relies on that: it adds the days it creates to the same map as
+it walks forward, so a day it created is a day that *exists* to a later day's samples —
+unreviewed, hence never sampled, but not the gap in the record that would cut a walk short.
 
 **Unpaired spend**: what a day cost that no correction accounts for. `UnpairedSpendService` owns
 the one definition of it, and everything asking comes there — the last column of the day rows (via
