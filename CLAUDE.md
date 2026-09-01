@@ -144,12 +144,15 @@ Unlike the rest of the backend, `ExcelImportException` messages are written in H
 controller hands them to the browser, which shows them verbatim in a toast.
 
 **Balance projection**: `BalancePredictionService`, run on demand from the **Előrejelzés** button
-in the home page's header, which opens a file picker and uploads the chosen predictions file
-(`POST /api/predictions`, multipart, answering with how many days it wrote and how many corrections
-it placed). Deliberately not on a schedule or at startup: it rewrites a year of balances, so when
-that happens is the user's to decide, and the button sits on the page whose list it rewrites rather
-than in the rail. Running it again over the same file writes the same balances and the same
-corrections, so it is safe to press twice.
+at the foot of the sidebar, under the import and the matching rules, which opens a file picker and
+uploads the chosen predictions file (`POST /api/predictions`, multipart, answering with how many
+days it wrote and how many corrections it placed). Deliberately not on a schedule or at startup: it
+rewrites a year of balances, so when that happens is the user's to decide. It sits in the rail
+because it is an occasional errand like the import beside it, and the three stack there in the
+order one comes to them — a file is imported, whatever it left uncategorised is filed by the
+rules, and only then is there anything settled to project the days ahead from. Running it again
+over the same file writes the same balances and the same corrections, so it is safe to press
+twice.
 
 **The buffer.** A run never touches anything before the first day of the month **two months on**
 from today (`BUFFER_MONTHS`), however early the first predicted day is — on 2026-08-29 it starts at
@@ -159,10 +162,10 @@ by hand is being inside the buffer, not being recognised as hand-made. Expect a 
 boundary — the buffer keeps whatever figures it already had, which need not agree with what the run
 works out from the day after.
 
-The home page reloads its own balances afterwards rather than going through `DataRefreshService`
-— the button and everything it changes are on the same screen, and that service is for writes made
-from outside the view showing their result (see its own comment). A run that projected nothing
-reloads nothing.
+The outcome is a toast, as the import's is, and the run goes through `DataRefreshService`
+afterwards so the month list reads its balances again — the rail is on every page and part of none
+of them, which is exactly what that service is for (see its own comment). A run that projected
+nothing wrote nothing, so it tells no one.
 
 A projected day moves by **two** things added together: what days around that time of the month
 have historically cost, and the recurring corrections the predictions file describes. The two do

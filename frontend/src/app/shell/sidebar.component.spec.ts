@@ -36,7 +36,7 @@ describe('SidebarComponent', () => {
   }
 
   function input(fixture: ComponentFixture<SidebarComponent>): HTMLInputElement {
-    return fixture.nativeElement.querySelector('.file-input');
+    return fixture.nativeElement.querySelector('.import-input');
   }
 
   /** A change event carrying one chosen file, as the browser's picker raises it. */
@@ -85,13 +85,14 @@ describe('SidebarComponent', () => {
     expect(fixture.nativeElement.querySelector('.search-dialog')).toBeTruthy();
   });
 
-  it('should put the rules button under the import, at the foot of the rail', () => {
+  it('should stack the foot of the rail in the order the errands come up', () => {
     const fixture = render();
     const footer = fixture.nativeElement.querySelector('.rail-footer');
+    const buttons: HTMLElement[] = Array.from(footer.querySelectorAll('button'));
 
-    // Below the import: a file arrives first, and what it left uncategorised is what sends one
-    // to the rules.
-    expect(footer.lastElementChild.classList.contains('rules')).toBe(true);
+    // A file arrives first, what it left uncategorised is what sends one to the rules, and only
+    // then is there anything settled to project the days ahead from.
+    expect(buttons.map((element) => element.className)).toEqual(['import', 'rules', 'predict']);
     expect(footer.querySelector('.rules').getAttribute('aria-label')).toBe('Kategória szabályok');
   });
 
@@ -256,6 +257,179 @@ describe('SidebarComponent', () => {
     fixture.detectChanges();
 
     expect(dataRefresh.revision()).toBe(before);
+  });
+
+  describe('projecting the days ahead', () => {
+    const predictButton = (fixture: ComponentFixture<SidebarComponent>): HTMLButtonElement =>
+      fixture.nativeElement.querySelector('.rail-footer .predict');
+
+    const predictionsInput = (fixture: ComponentFixture<SidebarComponent>): HTMLInputElement =>
+      fixture.nativeElement.querySelector('.predictions-input');
+
+    const predictions = () =>
+      new File(['{"category":"Bér","subCategory":"Bér","day":10,"amount":1}'], 'predictions.jsn', {
+        type: 'application/json',
+      });
+
+    /** A change event carrying one chosen file, as the browser's picker raises it. */
+    function choosePredictions(
+      fixture: ComponentFixture<SidebarComponent>,
+      file: File | null,
+    ): void {
+      const element = predictionsInput(fixture);
+      Object.defineProperty(element, 'files', { value: file ? [file] : [], configurable: true });
+      element.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    /** Picks a file and answers the projection request with what the server would report. */
+    function project(fixture: ComponentFixture<SidebarComponent>, days: number, corrections = 0) {
+      choosePredictions(fixture, predictions());
+
+      const request = httpMock.expectOne('/api/predictions');
+      request.flush({ days, corrections });
+      fixture.detectChanges();
+      return request;
+    }
+
+    it('should offer the projection from the foot of the rail, not the home page', () => {
+      const fixture = render();
+
+      expect(predictButton(fixture)).toBeTruthy();
+      expect(predictButton(fixture).getAttribute('aria-label')).toBe('Előrejelzés');
+    });
+
+    it('should offer the predictions file by default in its own picker', () => {
+      expect(predictionsInput(render()).getAttribute('accept')).toContain('.jsn');
+    });
+
+    it('should open the file picker rather than run straight away', () => {
+      const fixture = render();
+      let opened = false;
+      predictionsInput(fixture).click = () => {
+        opened = true;
+      };
+
+      predictButton(fixture).click();
+
+      expect(opened).toBe(true);
+      httpMock.expectNone('/api/predictions');
+    });
+
+    it('should run nothing when the picker is dismissed without a file', () => {
+      const fixture = render();
+
+      choosePredictions(fixture, null);
+
+      httpMock.expectNone('/api/predictions');
+      expect(predictButton(fixture).disabled).toBe(false);
+    });
+
+    it('should post the chosen file as multipart form data', () => {
+      const fixture = render();
+
+      const request = project(fixture, 369, 812);
+
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toBeInstanceOf(FormData);
+      expect((request.request.body as FormData).get('file')).toBeInstanceOf(File);
+    });
+
+    it('should report how many days it projected and how many corrections it placed', () => {
+      const fixture = render();
+
+      project(fixture, 369, 812);
+
+      expect(toasts.toasts()[0]).toMatchObject({
+        text: '369 nap egyenlege előrejelezve, 812 korrekcióval.',
+        tone: 'success',
+      });
+    });
+
+    it('should leave the correction count out when the file placed none', () => {
+      const fixture = render();
+
+      project(fixture, 369, 0);
+
+      expect(toasts.toasts()[0].text).toBe('369 nap egyenlege előrejelezve.');
+    });
+
+    it('should tell the rest of the app to read its data again once days were written', () => {
+      const fixture = render();
+      const before = dataRefresh.revision();
+
+      project(fixture, 369, 812);
+
+      expect(dataRefresh.revision()).toBeGreaterThan(before);
+    });
+
+    it('should not make the app reload when it projected nothing', () => {
+      const fixture = render();
+      const before = dataRefresh.revision();
+
+      project(fixture, 0);
+
+      expect(dataRefresh.revision()).toBe(before);
+      expect(toasts.toasts()[0]).toMatchObject({
+        text: 'Nincs előrejelezhető nap: minden nap ellenőrzött vagy már elmúlt.',
+        tone: 'success',
+      });
+    });
+
+    it("should toast the server's reason when the file is rejected, changing nothing", () => {
+      const fixture = render();
+      const before = dataRefresh.revision();
+      choosePredictions(fixture, predictions());
+
+      httpMock
+        .expectOne('/api/predictions')
+        .flush(
+          { message: 'A fájl 12. sora nem értelmezhető JSON objektum.' },
+          { status: 400, statusText: 'Bad Request' },
+        );
+      fixture.detectChanges();
+
+      expect(dataRefresh.revision()).toBe(before);
+      expect(toasts.toasts()[0]).toMatchObject({
+        text: 'A fájl 12. sora nem értelmezhető JSON objektum.',
+        tone: 'error',
+      });
+      expect(predictButton(fixture).disabled).toBe(false);
+    });
+
+    it('should fall back to its own message when the failure carries none', () => {
+      const fixture = render();
+      choosePredictions(fixture, predictions());
+
+      httpMock
+        .expectOne('/api/predictions')
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(toasts.toasts()[0].text).toBe('Az előrejelzés nem sikerült.');
+    });
+
+    it('should hold the button while a projection is in flight', () => {
+      const fixture = render();
+      choosePredictions(fixture, predictions());
+
+      expect(predictButton(fixture).disabled).toBe(true);
+
+      httpMock.expectOne('/api/predictions').flush({ days: 0, corrections: 0 });
+      fixture.detectChanges();
+
+      expect(predictButton(fixture).disabled).toBe(false);
+    });
+
+    /** So a rejected file can be edited and picked again without changing its name. */
+    it('should clear the picker so the same file can be chosen twice', () => {
+      const fixture = render();
+
+      choosePredictions(fixture, predictions());
+
+      expect(predictionsInput(fixture).value).toBe('');
+      httpMock.expectOne('/api/predictions').flush({ days: 0, corrections: 0 });
+    });
   });
 
   it('should hold the button while an import is in flight', () => {

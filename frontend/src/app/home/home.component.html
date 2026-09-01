@@ -1,49 +1,6 @@
 <header class="page-header">
-  <div class="titles">
-    <h1>Napi egyenlegek</h1>
-    <p>{{ rangeStart | date: formats.date }} – {{ rangeEnd | date: formats.date }}</p>
-  </div>
-
-  <!-- On this page rather than in the rail: the projection rewrites the days ahead in the very
-       list underneath it, so the button belongs where its result appears. -->
-  <button
-    type="button"
-    class="predict"
-    [disabled]="predicting()"
-    [title]="
-      predicting()
-        ? 'Előrejelzés folyamatban…'
-        : 'A hátralévő napok egyenlegének újraszámolása egy predictions fájlból'
-    "
-    (click)="choosePredictionsFile()"
-  >
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <!-- A rising line over an axis: what the projection draws for the days ahead. -->
-      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
-      <path d="m7 14 4-5 3 3 5-6" />
-    </svg>
-    <span>{{ predicting() ? 'Előrejelzés…' : 'Előrejelzés' }}</span>
-  </button>
-
-  <!-- The picker itself. Hidden rather than absent: it is what actually opens the file dialog, and
-       it filters to the predictions file so that is the default thing to pick. -->
-  <input
-    #predictionsInput
-    type="file"
-    class="file-input"
-    accept=".jsn,.json,application/json"
-    tabindex="-1"
-    aria-hidden="true"
-    (change)="predict($event)"
-  />
+  <h1>Napi egyenlegek</h1>
+  <p>{{ rangeStart | date: formats.date }} – {{ rangeEnd | date: formats.date }}</p>
 </header>
 
 @if (loading()) {

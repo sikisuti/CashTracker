@@ -2,13 +2,7 @@
   display: block;
 }
 
-/* Title on the left, the projection button pushed to the right and sat on the baseline of the
-   range underneath the heading. */
 .page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
   margin-bottom: 1.5rem;
 }
 
@@ -21,47 +15,6 @@
 .page-header p {
   margin: 0.25rem 0 0;
   color: var(--text-muted);
-}
-
-.predict {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: none;
-  padding: 0.5rem 0.875rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 0.5rem;
-  background: var(--surface-raised);
-  color: var(--text);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.predict svg {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex: none;
-  color: var(--accent);
-}
-
-.predict:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.predict:disabled {
-  color: var(--text-muted);
-  cursor: progress;
-}
-
-.predict:disabled svg {
-  color: var(--text-muted);
-}
-
-/* The picker is driven by the button beside it, and never shown itself. */
-.file-input {
-  display: none;
 }
 
 .status {

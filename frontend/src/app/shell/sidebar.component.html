@@ -53,8 +53,8 @@
     </li>
   </ul>
 
-  <!-- Pushed to the foot of the rail: importing and setting up the rules that file what it brings
-       in are occasional errands, not places to go. -->
+  <!-- Pushed to the foot of the rail: importing, setting up the rules that file what it brings in,
+       and projecting the days ahead are occasional errands, not places to go. -->
   <div class="rail-footer">
     <button
       type="button"
@@ -85,7 +85,7 @@
     <input
       #fileInput
       type="file"
-      class="file-input"
+      class="file-input import-input"
       accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       tabindex="-1"
       aria-hidden="true"
@@ -118,6 +118,49 @@
       </svg>
       <span class="label">Kategória szabályok</span>
     </button>
+
+    <!-- Last of the three: a file is imported, whatever it left uncategorised is filed by the
+         rules, and only then is there anything settled for the projection to read the days ahead
+         from. -->
+    <button
+      type="button"
+      class="predict"
+      [disabled]="predicting()"
+      [attr.aria-label]="predicting() ? 'Előrejelzés folyamatban' : 'Előrejelzés'"
+      [title]="
+        predicting()
+          ? 'Előrejelzés folyamatban…'
+          : 'A hátralévő napok egyenlegének újraszámolása egy predictions fájlból'
+      "
+      (click)="choosePredictionsFile()"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <!-- A rising line over an axis: what the projection draws for the days ahead. -->
+        <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+        <path d="m7 14 4-5 3 3 5-6" />
+      </svg>
+      <span class="label">{{ predicting() ? 'Előrejelzés folyamatban…' : 'Előrejelzés' }}</span>
+    </button>
+
+    <!-- The picker itself. Hidden rather than absent: it is what actually opens the file dialog,
+         and it filters to the predictions file so that is the default thing to pick. -->
+    <input
+      #predictionsInput
+      type="file"
+      class="file-input predictions-input"
+      accept=".jsn,.json,application/json"
+      tabindex="-1"
+      aria-hidden="true"
+      (change)="predict($event)"
+    />
   </div>
 </nav>
 

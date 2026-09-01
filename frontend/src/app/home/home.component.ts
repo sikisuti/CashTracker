@@ -1,5 +1,4 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   DestroyRef,
@@ -12,11 +11,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
-import { PredictionResult, PredictionService } from '../predictions/prediction.service';
 import { DataRefreshService } from '../shell/data-refresh.service';
-import { ToastService } from '../shell/toast.service';
 import { Connector, buildConnector } from './connector.util';
 import { CorrectionDragService } from './correction-drag.service';
 import { DailyBalance } from './daily-balance.model';
@@ -39,8 +35,6 @@ export class HomeComponent {
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
-  private readonly predictionService = inject(PredictionService);
-  private readonly toasts = inject(ToastService);
   private readonly dataRefresh = inject(DataRefreshService);
   private readonly correctionDrag = inject(CorrectionDragService);
   private readonly destroyRef = inject(DestroyRef);
@@ -57,7 +51,6 @@ export class HomeComponent {
   protected readonly loadFailed = signal(false);
   protected readonly reviewFailed = signal(false);
   protected readonly moveFailed = signal(false);
-  protected readonly predicting = signal(false);
 
   protected readonly months = computed(() =>
     buildMonthWindow(this.today, MONTHS_BACK, MONTHS_FORWARD, this.balances()),
@@ -85,22 +78,15 @@ export class HomeComponent {
   private readonly layout = viewChild<ElementRef<HTMLElement>>('layout');
   private readonly detail = viewChild<ElementRef<HTMLElement>>('detail');
 
-  /** The real file input, kept out of sight so the header button can stand in for it. */
-  private readonly predictionsInput = viewChild<ElementRef<HTMLInputElement>>('predictionsInput');
-
   /** The line drawn from the selected row to the panel, or null when there is none to draw. */
   protected readonly connector = signal<Connector | null>(null);
 
   private frame: number | null = null;
 
-  /** The projection request in flight, dropped if the page is left while one is running. */
-  private prediction: Subscription | null = null;
-
   constructor() {
-    this.destroyRef.onDestroy(() => this.prediction?.unsubscribe());
-
-    // The first load and every reload after an import, in one place: the effect runs once on
-    // creation, which is what ngOnInit used to do, and again whenever the revision changes. The
+    // The first load and every reload after a write made off this page -- an import, a
+    // projection -- in one place: the effect runs once on creation, which is what ngOnInit used
+    // to do, and again whenever the revision changes. The
     // selection and the open months are signals of their own, so they survive the reload.
     effect(() => {
       this.dataRefresh.revision();
@@ -136,52 +122,6 @@ export class HomeComponent {
           this.loading.set(false);
         },
       });
-  }
-
-  /** Opens the picker the button stands in for; nothing runs until a file comes back from it. */
-  protected choosePredictionsFile(): void {
-    this.predictionsInput()?.nativeElement.click();
-  }
-
-  /**
-   * Projects the days ahead from the chosen predictions file, then reads the balances again -- the
-   * run rewrites a year of them, so nothing short of a reload would show what it did.
-   *
-   * <p>The reload is this view's own rather than a `DataRefreshService` refresh: the button is on
-   * this page and everything it changes is in the list below it, so there is no other screen to
-   * tell. The outcome goes to a toast, which is where the app already reports what a job did --
-   * including the reason a file was rejected, which the server writes to say which line is at
-   * fault.
-   */
-  protected predict(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-
-    // Cleared before anything else: the input holding the same file would make picking it a second
-    // time no change at all, and a rejected file is exactly what one wants to retry after editing.
-    input.value = '';
-
-    if (!file || this.predicting()) {
-      return;
-    }
-
-    this.predicting.set(true);
-    this.prediction = this.predictionService.predict(file).subscribe({
-      next: (result) => {
-        this.predicting.set(false);
-        this.toasts.success(outcome(result));
-
-        // Only when something was written. A run that projected nothing changed nothing, and
-        // re-reading the same figures would drop the panel's day for no reason.
-        if (result.days > 0) {
-          this.load();
-        }
-      },
-      error: (failure: unknown) => {
-        this.predicting.set(false);
-        this.toasts.error(reason(failure));
-      },
-    });
   }
 
   protected isExpanded(month: MonthEntry): boolean {
@@ -424,30 +364,4 @@ export class HomeComponent {
       ),
     );
   }
-}
-
-/**
- * What the projection did, in a sentence. The correction count only appears when the file placed
- * any: a file whose lines all ran out before today projects days and no corrections, and saying
- * "0 korrekció" every time would be noise.
- */
-function outcome({ days, corrections }: PredictionResult): string {
-  if (days === 0) {
-    return 'Nincs előrejelezhető nap: minden nap ellenőrzött vagy már elmúlt.';
-  }
-
-  return corrections > 0
-    ? `${days} nap egyenlege előrejelezve, ${corrections} korrekcióval.`
-    : `${days} nap egyenlege előrejelezve.`;
-}
-
-/**
- * What went wrong, as the server put it: a rejected predictions file says which line is at fault
- * and why, and is written to be read. Anything else -- an unreachable server, a body of another
- * shape -- falls back to a message of our own.
- */
-function reason(failure: unknown): string {
-  const message = failure instanceof HttpErrorResponse ? failure.error?.message : null;
-
-  return typeof message === 'string' && message ? message : 'Az előrejelzés nem sikerült.';
 }

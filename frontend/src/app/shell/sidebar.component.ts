@@ -3,6 +3,7 @@ import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@a
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { MatchingRulesDialogComponent } from '../categories/matching-rules-dialog.component';
+import { PredictionResult, PredictionService } from '../predictions/prediction.service';
 import { SearchDialogComponent } from '../search/search-dialog.component';
 import {
   TransactionImportResult,
@@ -28,10 +29,12 @@ export class SidebarComponent {
   ];
 
   private readonly importService = inject(TransactionImportService);
+  private readonly predictionService = inject(PredictionService);
   private readonly toasts = inject(ToastService);
   private readonly dataRefresh = inject(DataRefreshService);
 
   protected readonly importing = signal(false);
+  protected readonly predicting = signal(false);
 
   /**
    * Whether the matching-rules dialog is up. Held here rather than routed to: the rail is on every
@@ -47,17 +50,29 @@ export class SidebarComponent {
    */
   protected readonly searchOpen = signal(false);
 
-  /** The real file input, kept out of sight so the rail button can stand in for it. */
+  /** The real file inputs, kept out of sight so the rail buttons can stand in for them. */
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
+  private readonly predictionsInput = viewChild<ElementRef<HTMLInputElement>>('predictionsInput');
 
   private request: Subscription | null = null;
 
+  /** The projection request in flight, dropped if the rail goes while one is running. */
+  private prediction: Subscription | null = null;
+
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.request?.unsubscribe();
+      this.prediction?.unsubscribe();
+    });
   }
 
   protected chooseFile(): void {
     this.fileInput()?.nativeElement.click();
+  }
+
+  /** Opens the picker the button stands in for; nothing runs until a file comes back from it. */
+  protected choosePredictionsFile(): void {
+    this.predictionsInput()?.nativeElement.click();
   }
 
   protected openRules(): void {
@@ -88,7 +103,7 @@ export class SidebarComponent {
     this.request = this.importService.upload(file).subscribe({
       next: (result) => {
         this.importing.set(false);
-        this.toasts.success(outcome(result));
+        this.toasts.success(importOutcome(result));
 
         // Only when something was actually stored. An import that recognised every row changed
         // nothing, and reloading the page's data to show the same figures is pure churn.
@@ -98,7 +113,44 @@ export class SidebarComponent {
       },
       error: (failure: unknown) => {
         this.importing.set(false);
-        this.toasts.error(reason(failure));
+        this.toasts.error(importReason(failure));
+      },
+    });
+  }
+
+  /**
+   * Projects the days ahead from the chosen predictions file and reports the outcome as a toast,
+   * as the import does -- the rail is on every page and none of them is about projecting.
+   *
+   * <p>A run rewrites a year of balances, so nothing short of a reload would show what it did, and
+   * the list it rewrites is on another view: it goes through `DataRefreshService` rather than
+   * reloading anything itself. A run that projected nothing wrote nothing, so it tells no one.
+   */
+  protected predict(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+
+    // Cleared before anything else: the input holding the same file would make picking it a second
+    // time no change at all, and a rejected file is exactly what one wants to retry after editing.
+    input.value = '';
+
+    if (!file || this.predicting()) {
+      return;
+    }
+
+    this.predicting.set(true);
+    this.prediction = this.predictionService.predict(file).subscribe({
+      next: (result) => {
+        this.predicting.set(false);
+        this.toasts.success(predictionOutcome(result));
+
+        if (result.days > 0) {
+          this.dataRefresh.refresh();
+        }
+      },
+      error: (failure: unknown) => {
+        this.predicting.set(false);
+        this.toasts.error(predictionReason(failure));
       },
     });
   }
@@ -110,7 +162,7 @@ export class SidebarComponent {
  * import that took nothing has to say which kind of nothing it was -- a file with no rows for this
  * account reads quite differently from one whose rows are all here already.
  */
-function outcome({ imported, skipped }: TransactionImportResult): string {
+function importOutcome({ imported, skipped }: TransactionImportResult): string {
   if (imported > 0) {
     return skipped > 0
       ? `${imported} tranzakció importálva, ${skipped} már szerepelt.`
@@ -127,8 +179,34 @@ function outcome({ imported, skipped }: TransactionImportResult): string {
  * fault, and are written to be read. Anything else -- an unreachable server, a body of another
  * shape -- falls back to a message of our own.
  */
-function reason(failure: unknown): string {
+function importReason(failure: unknown): string {
   const message = failure instanceof HttpErrorResponse ? failure.error?.message : null;
 
   return typeof message === 'string' && message ? message : 'A fájl importálása nem sikerült.';
+}
+
+/**
+ * What the projection did, in a sentence. The correction count only appears when the file placed
+ * any: a file whose lines all ran out before today projects days and no corrections, and saying
+ * "0 korrekció" every time would be noise.
+ */
+function predictionOutcome({ days, corrections }: PredictionResult): string {
+  if (days === 0) {
+    return 'Nincs előrejelezhető nap: minden nap ellenőrzött vagy már elmúlt.';
+  }
+
+  return corrections > 0
+    ? `${days} nap egyenlege előrejelezve, ${corrections} korrekcióval.`
+    : `${days} nap egyenlege előrejelezve.`;
+}
+
+/**
+ * What went wrong, as the server put it: a rejected predictions file says which line is at fault
+ * and why, and is written to be read. Anything else -- an unreachable server, a body of another
+ * shape -- falls back to a message of our own.
+ */
+function predictionReason(failure: unknown): string {
+  const message = failure instanceof HttpErrorResponse ? failure.error?.message : null;
+
+  return typeof message === 'string' && message ? message : 'Az előrejelzés nem sikerült.';
 }

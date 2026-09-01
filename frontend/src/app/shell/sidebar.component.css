@@ -19,8 +19,8 @@ ul {
 }
 
 /* Everything else in the rail sits at the top; this is the only thing pinned to the foot. The
-   errands stack there in the order one comes to them: a file is imported, then whatever it left
-   uncategorised sends one to the rules. */
+   errands stack there in the order one comes to them: a file is imported, whatever it left
+   uncategorised sends one to the rules, and the days ahead are projected from what is settled. */
 .rail-footer {
   margin-top: auto;
   display: flex;
@@ -33,7 +33,8 @@ ul {
 a,
 .search,
 .import,
-.rules {
+.rules,
+.predict {
   position: relative;
   display: grid;
   place-items: center;
@@ -50,7 +51,8 @@ a,
 
 .search,
 .import,
-.rules {
+.rules,
+.predict {
   padding: 0;
   font: inherit;
   cursor: pointer;
@@ -59,7 +61,8 @@ a,
 a:hover,
 .search:hover,
 .import:hover:not(:disabled),
-.rules:hover {
+.rules:hover,
+.predict:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -67,7 +70,8 @@ a:hover,
 a:focus-visible,
 .search:focus-visible,
 .import:focus-visible,
-.rules:focus-visible {
+.rules:focus-visible,
+.predict:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -77,8 +81,10 @@ a.active {
   color: var(--accent);
 }
 
-/* An import is a single file at a time; while one is in flight the button says so and waits. */
-.import:disabled {
+/* An import and a projection each run a single file at a time; while one is in flight its button
+   says so and waits. */
+.import:disabled,
+.predict:disabled {
   cursor: progress;
   opacity: 0.6;
 }
@@ -88,7 +94,7 @@ svg {
   height: 1.375rem;
 }
 
-/* The picker is driven by the button beside it, and never shown itself. */
+/* Each picker is driven by the button beside it, and never shown itself. */
 .file-input {
   display: none;
 }
@@ -116,6 +122,8 @@ a:focus-visible .label,
 .import:hover .label,
 .import:focus-visible .label,
 .rules:hover .label,
-.rules:focus-visible .label {
+.rules:focus-visible .label,
+.predict:hover .label,
+.predict:focus-visible .label {
   opacity: 1;
 }
