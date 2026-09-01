@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { DailyBalance, DayCorrection, DayDetails, NewCorrection } from './daily-balance.model';
+import { CorrectionFields, DailyBalance, DayCorrection, DayDetails } from './daily-balance.model';
 
 @Injectable({ providedIn: 'root' })
 export class DailyBalanceService {
@@ -26,8 +26,24 @@ export class DailyBalanceService {
   }
 
   /** Adds a correction to a day, returning it as it was stored -- pairing nothing yet. */
-  addCorrection(date: string, correction: NewCorrection): Observable<DayCorrection> {
+  addCorrection(date: string, correction: CorrectionFields): Observable<DayCorrection> {
     return this.http.post<DayCorrection>(`${this.baseUrl}/${date}/corrections`, correction);
+  }
+
+  /**
+   * Rewrites a correction's own fields, returning it as it was stored. A PUT of the whole
+   * correction, since the form that sends it offers every field at once. What it claims is left
+   * alone -- pairing is its own edit, and its own request.
+   */
+  updateCorrection(
+    date: string,
+    correctionId: number,
+    correction: CorrectionFields,
+  ): Observable<DayCorrection> {
+    return this.http.put<DayCorrection>(
+      `${this.baseUrl}/${date}/corrections/${correctionId}`,
+      correction,
+    );
   }
 
   /**

@@ -45,11 +45,13 @@
         }
       </section>
 
-      @if (adding()) {
-        <app-new-correction-dialog
+      @if (editor()) {
+        <app-correction-dialog
           [day]="day()"
-          (added)="correctionAdded($event)"
-          (cancelled)="cancelAdd()"
+          [correction]="edited()"
+          [pairWith]="claiming()"
+          (saved)="correctionSaved($event)"
+          (cancelled)="closeEditor()"
         />
       }
 
@@ -80,10 +82,10 @@
                 <th scope="col" class="grip" aria-label="Áthelyezés"></th>
                 <th scope="col" class="category">Kategória</th>
                 <th scope="col" class="what">Megjegyzés</th>
-                <th scope="col" class="marks">Jelölés</th>
+                <th scope="col" class="marks">Párosított tranzakciók</th>
                 <th scope="col" class="amount">Összeg</th>
-                <!-- The delete buttons' column: labelled rather than headed, since a heading over
-                     a column of icons has nothing to add on screen. -->
+                <!-- The edit and delete buttons' column: labelled rather than headed, since a
+                     heading over a column of icons has nothing to add on screen. -->
                 <th scope="col" class="row-actions" aria-label="Műveletek"></th>
               </tr>
             </thead>
@@ -236,36 +238,65 @@
                         | currency: formats.currency : 'symbol' : formats.currencyDigits
                     }}
                   </td>
-                  <!-- At the end of the row rather than among the pairing controls: it takes the
-                         whole correction away, not one of the marks against it. -->
+                  <!-- At the end of the row rather than among the pairing controls: these two
+                         are about the whole correction, not one of the marks against it. -->
                   <td class="row-actions">
                     @if (dayOpen()) {
-                      <button
-                        type="button"
-                        class="delete-correction"
-                        [disabled]="editing() === correction.id"
-                        [attr.aria-label]="'Korrekció törlése – ' + correction.comment"
-                        title="Korrekció törlése a párosításaival együtt"
-                        (click)="remove(correction)"
-                      >
-                        <!-- A bin: lid, handle, body and the two bars down its front. -->
-                        <svg
-                          class="icon"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          aria-hidden="true"
+                      <span class="actions">
+                        <!-- The same form the day's summary opens for a new correction, filled
+                             with this row: what a correction says is said in one place. -->
+                        <button
+                          type="button"
+                          class="edit-correction"
+                          [disabled]="editing() === correction.id"
+                          [attr.aria-label]="'Korrekció szerkesztése – ' + correction.comment"
+                          title="Korrekció szerkesztése"
+                          (click)="openEditor(correction)"
                         >
-                          <path d="M4 7h16" />
-                          <path d="M9 7V4h6v3" />
-                          <path d="M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12" />
-                          <path d="M10 11v5" />
-                          <path d="M14 11v5" />
-                        </svg>
-                      </button>
+                          <!-- A pencil: the body laid along the diagonal, tip at the bottom
+                               left, with the ferrule ruled across it. -->
+                          <svg
+                            class="icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M4 20h4L19 9a2.5 2.5 0 0 0-4-4L4 16v4z" />
+                            <path d="M14 6l4 4" />
+                          </svg>
+                        </button>
+
+                        <button
+                          type="button"
+                          class="delete-correction"
+                          [disabled]="editing() === correction.id"
+                          [attr.aria-label]="'Korrekció törlése – ' + correction.comment"
+                          title="Korrekció törlése a párosításaival együtt"
+                          (click)="remove(correction)"
+                        >
+                          <!-- A bin: lid, handle, body and the two bars down its front. -->
+                          <svg
+                            class="icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M4 7h16" />
+                            <path d="M9 7V4h6v3" />
+                            <path d="M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12" />
+                            <path d="M10 11v5" />
+                            <path d="M14 11v5" />
+                          </svg>
+                        </button>
+                      </span>
                     }
                   </td>
                 </tr>
@@ -279,7 +310,8 @@
 
       <section class="rows transactions-rows">
         <h3>Tranzakciók</h3>
-        @if (categoriesFailed()) {
+        <!-- Only where a picker would be drawn: on a settled day nothing here asks for them. -->
+        @if (dayOpen() && categoriesFailed()) {
           <p class="status error categories-error">
             A kategóriák betöltése nem sikerült.
             <button type="button" class="retry" (click)="loadCategories()">Újrapróbálkozás</button>
@@ -293,9 +325,12 @@
             <thead>
               <tr>
                 <th scope="col" class="category">Kategória</th>
-                <th scope="col" class="what">Megnevezés</th>
+                <th scope="col" class="what">Partner</th>
                 <th scope="col" class="note">Megjegyzés</th>
                 <th scope="col" class="amount">Összeg</th>
+                <!-- The pairing button's column: labelled rather than headed, as the corrections'
+                     own actions column is. -->
+                <th scope="col" class="row-actions" aria-label="Műveletek"></th>
               </tr>
             </thead>
             <tbody>
@@ -304,11 +339,16 @@
                   <!-- The one field in the table that is edited rather than read: what the
                        import's rules had nothing to say about is filed by hand from here. It is
                        written as soon as it is picked, there being nothing else on the row to
-                       save alongside it. Until the categories are in, and if they never come, the
-                       cell reads as it always did -- a picker that did not yet hold the category
-                       a row carries would show that row as filed under nothing. -->
+                       save alongside it.
+
+                       A picker on the days that still take an edit, as everything else in the
+                       panel is: a reviewed day was gone over, and what its rows are filed under
+                       was settled with it. It waits for the categories as well -- one that did
+                       not yet hold the category a row carries would show that row as filed under
+                       nothing -- and until then, as on a settled day, the cell reads as it always
+                       did. -->
                   <td class="category" [title]="transaction.category">
-                    @if (categories().length) {
+                    @if (dayOpen() && categories().length) {
                       <select
                         #picker
                         class="category-picker"
@@ -344,6 +384,38 @@
                       transaction.amount
                         | currency: formats.currency : 'symbol' : formats.currencyDigits
                     }}
+                  </td>
+                  <!-- Writes a correction against this row: the same form the day's summary opens,
+                       filled from the transaction and claiming it once it is sent. Offered on the
+                       days a correction can be written on at all, and on every row -- a
+                       transaction can be split across several corrections, so one already claimed
+                       is not one that is finished with. -->
+                  <td class="row-actions">
+                    @if (dayOpen()) {
+                      <button
+                        type="button"
+                        class="pair-correction"
+                        [attr.aria-label]="
+                          'Korrekció párosítása – ' + (transaction.owner || transaction.type)
+                        "
+                        title="Új korrekció ehhez a tranzakcióhoz"
+                        (click)="addAgainst(transaction)"
+                      >
+                        <!-- A whole chain, against the broken one the unpair button carries. -->
+                        <svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M10.5 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1" />
+                          <path d="M13.5 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1" />
+                        </svg>
+                      </button>
+                    }
                   </td>
                 </tr>
               }

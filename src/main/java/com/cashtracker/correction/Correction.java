@@ -105,6 +105,25 @@ public class Correction {
         this.dailyBalance = day;
     }
 
+    /**
+     * Rewrites everything about the correction but the day it belongs to and what it claims: the
+     * same row, saying something else. Every field is replaced rather than the changed ones
+     * patched, because the form that sends this offers all of them at once.
+     *
+     * <p>The amount is taken as given even on a correction that claims transactions, where pairing
+     * had set it to their sum. A correction may be worth less than what it points at -- a bank
+     * charge split across two categories, a withdrawal only part of which was a known expense --
+     * and the remainder is counted as spending like any other, so a figure typed here is a real
+     * answer rather than a contradiction. Whether {@code generated} still describes the row is not
+     * reconsidered: the next projection replaces it either way, which is what the flag is for.
+     */
+    public void edit(Category category, String comment, long amount, boolean onlyMove) {
+        this.category = category;
+        this.comment = comment;
+        this.amount = amount;
+        this.onlyMove = onlyMove;
+    }
+
     public Category getCategory() {
         return category;
     }

@@ -227,10 +227,13 @@
 }
 
 /* No rule between the rows: the category column already reads as blocks of like rows, so lines
-   between every row on top of that is more grid than the handful of rows needs. */
+   between every row on top of that is more grid than the handful of rows needs. Centred rather
+   than topped: one cell of a correction's row stands several lines tall -- the listbox, or the
+   transactions chosen from it -- and the row's other columns are read across it, so they are held
+   against its middle instead of hanging off its first line. */
 .detail-table td {
   padding: 0.375rem 0.25rem;
-  vertical-align: top;
+  vertical-align: middle;
   font-size: 0.875rem;
 }
 
@@ -290,12 +293,20 @@
   width: 24%;
 }
 
-/* Holds the badges and either the listbox or the transactions chosen from it. Sized as a share
-   rather than in rem so it gives way with the panel instead of squeezing the comment out of the
-   row. This is the one cell allowed to grow past a single line: a listbox is several rows tall by
-   nature, and a correction covering three transactions lists three of them. */
+/* The corrections' comment says what one line of the predictions file called it, or what was
+   typed when it was entered by hand -- a short phrase either way, and clipped to its column with
+   the whole of it in the row's `title`. So it takes the smaller share of the two text columns,
+   and the pairing beside it, which holds a listbox of transaction names, takes the rest. */
+.corrections .what {
+  width: 11%;
+}
+
+/* Holds the badges and either the listbox or the transactions chosen from it. The one column
+   with no width of its own, so every pixel the others leave over goes here: it carries whole
+   transaction names, which are the longest text in the table and the hardest to read clipped.
+   This is also the one cell allowed to grow past a single line -- a listbox is several rows tall
+   by nature, and a correction covering three transactions lists three of them. */
 .corrections .marks {
-  width: 28%;
   overflow: hidden;
 }
 
@@ -345,10 +356,11 @@
   font-size: 0.6875rem;
 }
 
-/* The row's two icon buttons: quiet until pointed at, and red then, because both take something
-   away -- one the pairings, the other the whole correction. */
+/* The row's icon buttons: quiet until pointed at, and coloured then by what pressing one does. */
 .unpair,
-.delete-correction {
+.edit-correction,
+.delete-correction,
+.pair-correction {
   display: flex;
   flex: none;
   padding: 0.125rem;
@@ -359,34 +371,64 @@
   cursor: pointer;
 }
 
+/* Red: both take something away -- one the pairings, the other the whole correction. */
 .unpair:hover:not(:disabled),
 .delete-correction:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--danger);
 }
 
+/* The odd ones out beside them: they open a form, and take nothing away until it is sent. */
+.edit-correction:hover:not(:disabled),
+.pair-correction:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
 .unpair:focus-visible,
-.delete-correction:focus-visible {
+.edit-correction:focus-visible,
+.delete-correction:focus-visible,
+.pair-correction:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
+/* Both buttons of a row are held while any edit to it is in flight, this one included: the form
+   it opens would be filled from a row that is about to be answered for. */
 .unpair:disabled,
+.edit-correction:disabled,
 .delete-correction:disabled {
   cursor: progress;
   opacity: 0.5;
 }
 
 .unpair .icon,
-.delete-correction .icon {
+.edit-correction .icon,
+.delete-correction .icon,
+.pair-correction .icon {
   width: 0.875rem;
   height: 0.875rem;
 }
 
-/* A column of its own at the end of the row, only as wide as the icon in it. Fixed layout means
-   this width is set here rather than by the button, so the cell is the same on every row --
-   including the ones that hold no button, on a day whose corrections are settled. */
+/* A column of its own at the end of the row, only as wide as the two icons in it. Fixed layout
+   means this width is set here rather than by the buttons, so the cell is the same on every row
+   -- including the ones that hold none, on a day whose corrections are settled. */
 .corrections .row-actions {
+  width: 3.25rem;
+  padding-left: 0;
+}
+
+/* The buttons are block-level, so they need a row of their own to stand side by side in -- a
+   `td` cannot be one without dropping out of the table's own layout. */
+.row-actions .actions {
+  display: flex;
+  gap: 0.125rem;
+}
+
+/* The same column at the end of a transaction's row, holding the one button that row offers. Half
+   the corrections' width, which carry two. Its cells stay on a settled day, where no row draws a
+   button, so the columns still line up down the table. */
+.transactions .row-actions {
   width: 1.75rem;
   padding-left: 0;
 }

@@ -30,13 +30,15 @@ public class TransactionController {
 
     /**
      * Files a transaction under another category, answering with the transaction as it was stored;
-     * 404 if there is no such transaction, 400 if no category goes by that name. A PUT of the one
-     * field rather than a PATCH of the transaction: a category is all this can change, and naming
-     * it in the path is what lets the body be the bare name.
+     * 404 if there is no such transaction, 400 if no category goes by that name or the day it sits
+     * on is already reviewed. A PUT of the one field rather than a PATCH of the transaction: a
+     * category is all this can change, and naming it in the path is what lets the body be the bare
+     * name.
      *
-     * <p>Addressed at the transaction rather than at the day holding it, as the day panel's edits
-     * to a correction are. A correction belongs to its day -- it is moved between days, and a
-     * reviewed day refuses it -- whereas filing is done to a transaction wherever it sits.
+     * <p>Addressed at the transaction rather than at the day holding it, unlike the day panel's
+     * edits to a correction. A correction is one of its day's own rows -- added to a day, moved
+     * between days -- whereas a transaction is filed where it already sits, and which day that is
+     * the transaction itself knows.
      */
     @PutMapping("/{id}/category")
     public ResponseEntity<TransactionDto> setCategory(

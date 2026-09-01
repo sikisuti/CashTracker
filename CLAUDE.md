@@ -22,7 +22,9 @@ Frontend (run from `frontend/`):
   (`proxy.conf.json`). Requires the backend running separately.
 - `npm run build` — production build to `frontend/dist/frontend/browser`.
 - `npm test` — unit tests via Vitest (Angular CLI's `ng test`).
-- `npx ng test --watch=false path/to/some.spec.ts` — run a single spec file.
+- `npx ng test --include path/to/some.spec.ts` — run a single spec file. The path is an option
+  and not a positional argument (which `ng test` reads as the project name), and there is no
+  `--watch=false`: watching is off already outside a TTY.
 
 Legacy data import (one-off, wipes and replaces all category/daily-balance/transaction/correction
 data):
@@ -297,14 +299,65 @@ A transaction's **category is picked from the panel**, in the cell that used to 
 (`PUT /api/transactions/{id}/category`, the name or `null`, answering with the stored row). It is
 written as soon as it is chosen -- one field, nothing else on the row to save alongside it -- and
 the day is not reloaded: filing moves no money, so neither the balance nor the unpaired spend can
-have changed. The row does move, to its place in the category order the list is sorted by. Unlike
-every other edit the panel offers, a **reviewed day takes this one**: reviewing settles what a day
-cost, filing says what it was for, and the rows most worth filing by hand are the old ones an
-import left uncategorised (a matching rule added today already reaches back over them whatever day
-they sit on). The pickers are held back until the categories arrive, and if they never do: one
-that did not yet hold the category a row carries would show that row as filed under nothing, so
-until then -- and after a failed load, which offers a retry -- the cell reads as plain text as it
-did before. A category the table no longer holds is offered too, for the row that carries it.
+have changed. The row does move, to its place in the category order the list is sorted by. A
+**reviewed day is offered no picker**, as it takes no other edit the panel offers: the day was
+gone over, and what its rows are filed under was settled with it. The server refuses one too,
+where the rule cannot be got round. What still re-files a settled day's rows is a matching rule
+added later, reaching back over every uncategorised transaction whatever day it sits on -- the
+rules table catching up with itself rather than one day being edited. The pickers are also held
+back until the categories arrive, and if they never do: one that did not yet hold the category a
+row carries would show that row as filed under nothing, so until then -- and after a failed load,
+which offers a retry -- the cell reads as plain text, as it does on a settled day. A category the
+table no longer holds is offered too, for the row that carries it.
+
+The **pairing listbox offers a narrowed list**: of the day's transactions, the ones filed under
+the correction's own category -- a pairing says the money the correction names is that
+transaction's, so the two are filed alike -- and, of those, the ones the day's corrections do not
+already claim the whole of. What is claimed is counted by amount rather than by row, as spending
+is everywhere else (see *Unpaired spend*): a correction worth less than what it points at leaves
+the remainder there to be claimed, and one pointing at several transactions claims of each its
+share of their sum. A correction the filter leaves nothing for draws no listbox at all, as a
+settled or a predicted day does. The consequence to know is that a **cross-category pairing cannot
+be made from the listbox** -- an "Egyéb" row a "Megtakarítás" correction accounts for has to be
+filed under that category first, from the picker in the transactions table above, or claimed by a
+correction written from that row's own button (below), which carries its claim whatever category
+the form is left on. The listbox never stands one row tall, however few it offers: at that height
+the browser draws a multiple select closed, reading "1 selected" over an empty selection.
+
+**One form writes a correction, whether it is new or already stored**
+(`correction-dialog.component`, a modal over the panel). The pencil at the end of a correction's
+row opens it filled with that row (`PUT …/corrections/{id}`, the same four fields the POST takes,
+answering with the stored row); the button in the day's summary opens the same form on nothing.
+Both are offered on the days the delete button beside them is -- a settled day takes no edit, and
+the server refuses one. The panel is not reloaded either way: a new row is appended and an edited
+one replaces itself, the sort then carrying it to its place among the rows of its category, which
+is where a changed category moves it to.
+
+What a correction *claims* is no part of that form: pairing is edited in the panel, beside the
+transactions it points at, and the write leaves it alone. The amount is taken as typed even on a
+paired correction, where pairing had set it to the sum of what it claims -- a correction may be
+worth less than what it points at, and the remainder is spending like any other (see *Unpaired
+spend*). A generated correction is editable too, and stays generated: the next projection replaces
+it either way, which is what the flag is there to say.
+
+**The same form writes a correction against one transaction**, from the button at the end of that
+transaction's row in the panel's lower table. It opens filled from the row -- its category and its
+amount, the two things the transaction can answer for -- and names the row it will claim above the
+fields. The comment is left to be typed: the bank's own wording is what the row beside it already
+says, and what the field is for is what the money was actually for. Both filled fields stay
+editable, and what is sent is what stands in them.
+
+The claim travels with the fields in the one POST (`pairedTransactionIds`, the only request that
+carries pairings alongside a correction's own fields) rather than as a second request pairing the
+stored row. Two things follow. A correction is never left standing without the claim it was written
+for. And the amount is the one typed -- unlike `PUT …/paired-transactions`, which carries no
+amount and so stores the sum of what it claims (`Correction#setPairedTransactions`) -- so a
+correction worth less than the transaction it points at can be written here, and a cross-category
+one can be written here and nowhere else in the panel. An *edit* naming transactions is refused rather than
+quietly ignored: pairing a stored correction is the panel's own job, and a caller that sent them
+meant them stored. The button is offered on every row of an open day, one a correction already
+claims included -- a transaction may be split across several -- and on none of a reviewed day's,
+which takes no correction at all.
 
 The panel is reused as the selection moves, so it loads through an effect rather than
 `ngOnInit`, and that effect deliberately keys on the day's *key*: the `DayEntry` objects are

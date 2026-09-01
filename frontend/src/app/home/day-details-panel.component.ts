@@ -15,17 +15,20 @@ import { FORMATS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import { TransactionService } from '../transactions/transaction.service';
 import { sortByCategory } from './category-sort.util';
+import { CorrectionDialogComponent } from './correction-dialog.component';
 import { CorrectionDragService } from './correction-drag.service';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayEntry } from './month.model';
-import { NewCorrectionDialogComponent } from './new-correction-dialog.component';
 
 /** The edits a single correction row offers, named so a failed one can be reported as itself. */
 type RowEdit = 'pair' | 'unpair' | 'delete';
 
 /** How far the pointer has to travel off a grip before the press counts as a drag, in pixels. */
 const MOVE_THRESHOLD = 4;
+
+/** A category as it is compared: the name a row is filed under, or the empty string for none. */
+const categoryName = (category: string | null): string => category?.trim() ?? '';
 
 /**
  * A day's stored rows, shown beside the month list rather than over it. The same instance serves
@@ -37,7 +40,7 @@ const MOVE_THRESHOLD = 4;
  */
 @Component({
   selector: 'app-day-details-panel',
-  imports: [CurrencyPipe, DatePipe, NewCorrectionDialogComponent],
+  imports: [CurrencyPipe, DatePipe, CorrectionDialogComponent],
   providers: [CurrencyPipe],
   templateUrl: './day-details-panel.component.html',
   styleUrl: './day-details-panel.component.css',
@@ -82,13 +85,26 @@ export class DayDetailsPanelComponent {
    * does, the listbox gives way to the static list of what was chosen, and the way back is the
    * unlink button. Empty on a settled day, and on a day with no transactions at all -- a predicted
    * one, typically -- in which case no listbox is drawn either.
+   *
+   * <p>Narrowed to the rows the correction could be about: the ones filed under its own category
+   * -- a pairing says the money the correction names is that transaction's, so the two are filed
+   * alike -- and, of those, the ones the day's corrections do not already claim the whole of. A
+   * day whose transactions are all spoken for, or all filed elsewhere, draws no listbox rather
+   * than an empty one.
    */
   protected offerableTo(correction: DayCorrection): DayTransaction[] {
     if (!this.dayOpen() || correction.pairedTransactionIds.length) {
       return [];
     }
 
-    return this.details()?.transactions ?? [];
+    const category = categoryName(correction.category);
+    const claimed = this.claimedAmounts();
+
+    return (this.details()?.transactions ?? []).filter(
+      (transaction) =>
+        categoryName(transaction.category) === category &&
+        (claimed.get(transaction.id) ?? 0) < Math.abs(transaction.amount),
+    );
   }
 
   /** The correction whose own edit is in flight, so its controls can be held disabled. */
@@ -108,6 +124,39 @@ export class DayDetailsPanelComponent {
         this.details()?.corrections.flatMap((correction) => correction.pairedTransactionIds) ?? [],
       ),
   );
+
+  /**
+   * How much of each of the day's transactions its corrections already claim, by id and as a
+   * positive figure. Counted by amount rather than by row, as spending is everywhere else: a
+   * correction need not be worth the whole of what it points at -- a bank charge split across two
+   * categories, a withdrawal only part of which was a known expense -- and the remainder is still
+   * there to be claimed. A correction pointing at several transactions is worth their sum once
+   * paired from here, so what it claims of any one of them is its share of that sum, in
+   * proportion to what that one is worth.
+   */
+  private readonly claimedAmounts = computed(() => {
+    const byId = this.transactionsById();
+    const claimed = new Map<number, number>();
+
+    for (const correction of this.details()?.corrections ?? []) {
+      const paired = correction.pairedTransactionIds
+        .map((id) => byId.get(id))
+        .filter((row) => !!row);
+      const total = paired.reduce((sum, row) => sum + Math.abs(row.amount), 0);
+      if (!total) {
+        continue;
+      }
+
+      for (const row of paired) {
+        // Multiplied before it is divided: the shares of a correction worth exactly what it claims
+        // have to add back up to it, and a fraction taken first would not.
+        const share = Math.round((Math.abs(correction.amount) * Math.abs(row.amount)) / total);
+        claimed.set(row.id, (claimed.get(row.id) ?? 0) + share);
+      }
+    }
+
+    return claimed;
+  });
 
   private readonly key = computed(() => this.day().key);
   private readonly hasBalance = computed(() => !!this.day().balance);
@@ -152,25 +201,73 @@ export class DayDetailsPanelComponent {
     this.retries.update((count) => count + 1);
   }
 
-  /** Whether the form for a new correction is open over the panel. */
-  protected readonly adding = signal(false);
+  /**
+   * What the correction form is open on: the row being rewritten, `'new'` while one is being
+   * added, and null while the form is closed. One signal for the two, because there is one form
+   * and it can only be open on one thing.
+   */
+  protected readonly editor = signal<DayCorrection | 'new' | null>(null);
+
+  /**
+   * The transaction a correction being added will claim, set only by the button at the end of that
+   * transaction's row. Null for the day summary's own button, which opens the form on nothing, and
+   * for an edit -- what a stored correction claims is edited in the panel, not in the form.
+   */
+  protected readonly claiming = signal<DayTransaction | null>(null);
+
+  /** The correction the form is rewriting, or null when it is adding one -- what the form takes. */
+  protected readonly edited = computed(() => {
+    const open = this.editor();
+    return open === 'new' ? null : open;
+  });
 
   protected add(): void {
-    this.adding.set(true);
+    this.claiming.set(null);
+    this.editor.set('new');
   }
 
-  protected cancelAdd(): void {
-    this.adding.set(false);
+  /**
+   * Opens the form on a new correction for one transaction: the same form, filled from that row
+   * and claiming it once it is sent. The claim goes with the fields in the one request, so the
+   * correction is never stored not claiming what it was written for -- and the amount is the one
+   * typed, which pairing a stored correction from the listbox above cannot promise.
+   */
+  protected addAgainst(transaction: DayTransaction): void {
+    this.claiming.set(transaction);
+    this.editor.set('new');
+  }
+
+  /**
+   * Opens the form on a stored correction. Offered on the same days that offer the delete button
+   * beside it: a settled day takes no edit, and the server would refuse this one anyway.
+   */
+  protected openEditor(correction: DayCorrection): void {
+    this.claiming.set(null);
+    this.editor.set(correction);
+  }
+
+  protected closeEditor(): void {
+    this.claiming.set(null);
+    this.editor.set(null);
   }
 
   /**
    * Lists a correction just written, without reloading the day: the rest of it is unchanged, and
-   * the stored row is what came back. It goes last, which is where the day would list it -- the
-   * corrections arrive oldest first and this one is the newest -- and the sort then takes it to
-   * its place among the rows of its category.
+   * the stored row is what came back. A new one goes last, which is where the day would list it
+   * -- the corrections arrive oldest first and this one is the newest; a rewritten one takes the
+   * place of the row it replaces. The sort then takes either to its place among the rows of its
+   * category, which is where a changed category moves it to.
    */
-  protected correctionAdded(stored: DayCorrection): void {
-    this.adding.set(false);
+  protected correctionSaved(stored: DayCorrection): void {
+    const edited = this.edited();
+    this.editor.set(null);
+    this.claiming.set(null);
+
+    if (edited) {
+      this.replace(stored);
+      return;
+    }
+
     this.details.update((details) =>
       details ? { ...details, corrections: [...details.corrections, stored] } : details,
     );
@@ -203,10 +300,12 @@ export class DayDetailsPanelComponent {
 
   /**
    * How tall the listbox stands. Short days show every row at once; longer ones stop at five and
-   * scroll, so one busy day cannot push the corrections below it off the panel.
+   * scroll, so one busy day cannot push the corrections below it off the panel. Never one row,
+   * however few are offered: at that height the browser draws a multiple select as a closed
+   * dropdown reading "1 selected" over an empty selection, which is neither true nor a list.
    */
   protected listboxRows(offerable: DayTransaction[]): number {
-    return Math.min(offerable.length, 5);
+    return Math.min(Math.max(offerable.length, 2), 5);
   }
 
   /** What a pairing is called on screen: the transaction's own line, or the bare flag word. */
@@ -492,7 +591,8 @@ export class DayDetailsPanelComponent {
     this.details.set(null);
     this.loadFailed.set(false);
     // The form is for the day that was open, so it goes with it rather than following the panel.
-    this.adding.set(false);
+    this.editor.set(null);
+    this.claiming.set(null);
     // A press waiting to become a drag was made on the day being left, not on this one.
     this.stopWaiting();
 

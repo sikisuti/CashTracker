@@ -70,6 +70,18 @@ class TransactionControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    /** The service refuses a settled day; the controller answers that as it does any bad ask. */
+    @Test
+    void answersBadRequestForADayAlreadyReviewed() throws Exception {
+        when(service.setCategory(7L, "Elelmiszer"))
+                .thenThrow(new IllegalArgumentException("day 2026-08-19 is already reviewed"));
+
+        mockMvc.perform(put("/api/transactions/7/category")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
     @Test
     void answersBadRequestForANameNoCategoryGoesBy() throws Exception {
         when(service.setCategory(7L, "Nincs ilyen"))

@@ -63,22 +63,46 @@ public class DailyBalanceController {
 
     /**
      * Adds a correction to a day, returning it as it was stored; 404 if the day has no stored
-     * balance, 400 if the day is already reviewed, a field is missing or the category is unknown.
-     * Every field is checked here rather than left to the database: a correction with no comment
-     * would show as a nameless row in the day panel, which names its corrections by that comment.
+     * balance, 400 if the day is already reviewed, a field is missing, the category is unknown or a
+     * named transaction is not the day's own. Every field is checked here rather than left to the
+     * database: a correction with no comment would show as a nameless row in the day panel, which
+     * names its corrections by that comment.
+     *
+     * <p>This is the one place a correction may be written already claiming transactions, and the
+     * request that says so writes both halves at once -- see {@link CorrectionRequest}.
      */
     @PostMapping("/{date}/corrections")
     public ResponseEntity<CorrectionDto> addCorrection(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @RequestBody NewCorrectionRequest request) {
-        require(request.category() != null && !request.category().isBlank(), "category");
-        require(request.comment() != null && !request.comment().isBlank(), "comment");
-        require(request.amount() != null, "amount");
-        require(request.onlyMove() != null, "onlyMove");
+            @RequestBody CorrectionRequest request) {
+        requireFields(request);
 
         return service.addCorrection(date, request)
                 .map(stored -> ResponseEntity.status(HttpStatus.CREATED).body(stored))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Rewrites a correction's own fields, returning it as it was stored; 404 if the day or the
+     * correction is not there, 400 if the day is already reviewed, a field is missing or the
+     * category is unknown. A PUT of the whole correction rather than a PATCH of what changed: the
+     * panel edits one in the same form it adds one with, so every field comes back filled and the
+     * same checks apply to both. What the correction claims is not part of it -- pairing has its
+     * own endpoint under this one, and an edit naming transactions is refused rather than quietly
+     * ignored: a caller that sent them meant them to be stored.
+     */
+    @PutMapping("/{date}/corrections/{correctionId}")
+    public ResponseEntity<CorrectionDto> updateCorrection(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable long correctionId,
+            @RequestBody CorrectionRequest request) {
+        requireFields(request);
+        if (request.pairedTransactionIds() != null) {
+            throw new IllegalArgumentException(
+                    "'pairedTransactionIds' is not part of an edit; pair the correction instead");
+        }
+
+        return ResponseEntity.of(service.updateCorrection(date, correctionId, request));
     }
 
     /**
@@ -93,6 +117,14 @@ public class DailyBalanceController {
         return service.deleteCorrection(date, correctionId)
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.notFound().build();
+    }
+
+    /** Everything a correction has to say, whether it is being added or rewritten. */
+    private static void requireFields(CorrectionRequest request) {
+        require(request.category() != null && !request.category().isBlank(), "category");
+        require(request.comment() != null && !request.comment().isBlank(), "comment");
+        require(request.amount() != null, "amount");
+        require(request.onlyMove() != null, "onlyMove");
     }
 
     private static void require(boolean given, String field) {

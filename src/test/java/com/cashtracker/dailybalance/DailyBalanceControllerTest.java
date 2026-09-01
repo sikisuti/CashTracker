@@ -137,7 +137,7 @@ class DailyBalanceControllerTest {
                 .andExpect(jsonPath("$.pairedTransactionIds", hasSize(0)));
 
         verify(service).addCorrection(DATE,
-                new NewCorrectionRequest("Elelmiszer", "keszpenz", -500L, false));
+                new CorrectionRequest("Elelmiszer", "keszpenz", -500L, false));
     }
 
     @Test
@@ -179,6 +179,22 @@ class DailyBalanceControllerTest {
         verify(service, never()).addCorrection(any(), any());
     }
 
+    /** The button on a transaction's row writes the correction and its claim in one request. */
+    @Test
+    void addsACorrectionAlreadyClaimingATransaction() throws Exception {
+        when(service.addCorrection(any(), any())).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of(7L))));
+
+        mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"keszpenz\",\"amount\":-500,"
+                                + "\"onlyMove\":false,\"pairedTransactionIds\":[7]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pairedTransactionIds[0]").value(7));
+
+        verify(service).addCorrection(DATE,
+                new CorrectionRequest("Elelmiszer", "keszpenz", -500L, false, List.of(7L)));
+    }
+
     @Test
     void rejectsACorrectionWithoutACategoryAsBadRequest() throws Exception {
         mockMvc.perform(post(CORRECTIONS).contentType(APPLICATION_JSON)
@@ -189,6 +205,63 @@ class DailyBalanceControllerTest {
     }
 
     private static final String ONE_CORRECTION = "/api/daily-balances/2026-08-19/corrections/3";
+
+    @Test
+    void rewritesACorrectionsOwnFields() throws Exception {
+        when(service.updateCorrection(any(), anyLong(), any())).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "keszpenz", -500, false, false, List.of(7L))));
+
+        mockMvc.perform(put(ONE_CORRECTION).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(3))
+                .andExpect(jsonPath("$.comment").value("keszpenz"))
+                // What it claims is no part of the edit, and comes back as it was.
+                .andExpect(jsonPath("$.pairedTransactionIds", hasSize(1)));
+
+        verify(service).updateCorrection(DATE, 3L,
+                new CorrectionRequest("Elelmiszer", "keszpenz", -500L, false));
+    }
+
+    /** Pairing has its own endpoint; an edit that named transactions would store none of them. */
+    @Test
+    void rejectsAnEditThatNamesTransactionsAsBadRequest() throws Exception {
+        mockMvc.perform(put(ONE_CORRECTION).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"keszpenz\",\"amount\":-500,"
+                                + "\"onlyMove\":false,\"pairedTransactionIds\":[7]}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).updateCorrection(any(), anyLong(), any());
+    }
+
+    @Test
+    void reportsNotFoundWhenRewritingACorrectionThatIsNotThere() throws Exception {
+        when(service.updateCorrection(any(), anyLong(), any())).thenReturn(Optional.empty());
+
+        mockMvc.perform(put(ONE_CORRECTION).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void reportsBadRequestWhenRewritingACorrectionOfAReviewedDay() throws Exception {
+        when(service.updateCorrection(any(), anyLong(), any()))
+                .thenThrow(new IllegalArgumentException("reviewed"));
+
+        mockMvc.perform(put(ONE_CORRECTION).contentType(APPLICATION_JSON).content(NEW_CORRECTION))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** The same fields are required of an edit as of a new correction -- it is the same form. */
+    @Test
+    void rejectsAnEditMissingAFieldAsBadRequest() throws Exception {
+        mockMvc.perform(put(ONE_CORRECTION).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"  \",\"amount\":-500,\"onlyMove\":false}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(ONE_CORRECTION).contentType(APPLICATION_JSON)
+                        .content("{\"category\":\"Elelmiszer\",\"comment\":\"keszpenz\",\"onlyMove\":false}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).updateCorrection(any(), anyLong(), any());
+    }
 
     @Test
     void removesACorrectionFromItsDay() throws Exception {

@@ -179,8 +179,8 @@ class DailyBalanceServiceTest {
         return new Correction(day, new Category("Elelmiszer"), "keszpenz", -500, false, Set.of(paired));
     }
 
-    private static final NewCorrectionRequest NEW_CORRECTION =
-            new NewCorrectionRequest("Elelmiszer", "keszpenz", -500L, true);
+    private static final CorrectionRequest NEW_CORRECTION =
+            new CorrectionRequest("Elelmiszer", "keszpenz", -500L, true);
 
     @Test
     void addsTheCorrectionToTheDayUnderTheNamedCategory() {
@@ -199,7 +199,7 @@ class DailyBalanceServiceTest {
         assertThat(saved.getValue().getCategory()).isSameAs(groceries);
     }
 
-    /** Pairing is a separate edit -- a correction is added first and claimed against afterwards. */
+    /** The day summary's form names no transaction -- one added from there is paired afterwards. */
     @Test
     void addsACorrectionThatClaimsNoTransactionYet() {
         when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
@@ -208,6 +208,48 @@ class DailyBalanceServiceTest {
 
         assertThat(service.addCorrection(DATE, NEW_CORRECTION)).get()
                 .extracting(CorrectionDto::pairedTransactionIds).isEqualTo(List.of());
+        verify(transactionRepository, never()).findById(any());
+    }
+
+    /** The button on a transaction's row: the correction and its claim on that row, written once. */
+    @Test
+    void addsACorrectionAlreadyClaimingTheTransactionItWasWrittenAgainst() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(day, 7L)));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.addCorrection(DATE, PAIRED_CORRECTION)).get()
+                .extracting(CorrectionDto::pairedTransactionIds).isEqualTo(List.of(7L));
+    }
+
+    /**
+     * Unlike pairing a stored correction, which has no amount to go on and stores the sum of what
+     * it claims. Here one was typed alongside the claim, and a correction may be worth less than
+     * the transaction it points at -- the remainder is spending like any other.
+     */
+    @Test
+    void keepsTheAmountOfACorrectionAddedAlreadyClaimingATransaction() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(day, 7L, -3200)));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.addCorrection(DATE, PAIRED_CORRECTION)).get()
+                .extracting(CorrectionDto::amount).isEqualTo(-500L);
+    }
+
+    @Test
+    void rejectsANewCorrectionClaimingATransactionOfAnotherDay() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(otherDay(), 7L)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.addCorrection(DATE, PAIRED_CORRECTION));
+        verify(correctionRepository, never()).save(any());
     }
 
     @Test
@@ -216,7 +258,7 @@ class DailyBalanceServiceTest {
         when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
         when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(service.addCorrection(DATE, new NewCorrectionRequest("Elelmiszer", "  keszpenz  ", -500L, false)))
+        assertThat(service.addCorrection(DATE, new CorrectionRequest("Elelmiszer", "  keszpenz  ", -500L, false)))
                 .get().extracting(CorrectionDto::comment).isEqualTo("keszpenz");
     }
 
@@ -243,6 +285,87 @@ class DailyBalanceServiceTest {
         when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.empty());
 
         assertThatIllegalArgumentException().isThrownBy(() -> service.addCorrection(DATE, NEW_CORRECTION));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    private static final CorrectionRequest PAIRED_CORRECTION =
+            new CorrectionRequest("Elelmiszer", "keszpenz", -500L, true, List.of(7L));
+
+    private static final CorrectionRequest EDITED_CORRECTION =
+            new CorrectionRequest("Lakas", "aramszamla", -12000L, false);
+
+    @Test
+    void rewritesEveryFieldOfAStoredCorrection() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day);
+        Category housing = new Category("Lakas");
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(categoryRepository.findByName("Lakas")).thenReturn(Optional.of(housing));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.updateCorrection(DATE, 3L, EDITED_CORRECTION)).get()
+                .isEqualTo(new CorrectionDto(null, "Lakas", "aramszamla", -12000, false, false, List.of()));
+        assertThat(correction.getCategory()).isSameAs(housing);
+    }
+
+    /** As on the way in: a comment padded by the field it was typed in is stored without it. */
+    @Test
+    void trimsTheCommentOfAnEditedCorrection() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+        when(categoryRepository.findByName("Lakas")).thenReturn(Optional.of(new Category("Lakas")));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.updateCorrection(DATE, 3L,
+                new CorrectionRequest("Lakas", "  aramszamla  ", -12000L, false)))
+                .get().extracting(CorrectionDto::comment).isEqualTo("aramszamla");
+    }
+
+    /** Pairing is its own edit; a form that does not show what a row claims must not release it. */
+    @Test
+    void leavesWhatAnEditedCorrectionClaimsAlone() {
+        DailyBalance day = storedDay(false);
+        Correction correction = correctionOf(day, transactionOf(day, 7L));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(categoryRepository.findByName("Lakas")).thenReturn(Optional.of(new Category("Lakas")));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.updateCorrection(DATE, 3L, EDITED_CORRECTION)).get()
+                .extracting(CorrectionDto::pairedTransactionIds).isEqualTo(List.of(7L));
+        // The amount is the caller's even here: a correction may be worth less than what it claims.
+        assertThat(correction.getAmount()).isEqualTo(-12000);
+    }
+
+    @Test
+    void rewritesNothingWhenTheCorrectionIsNotThere() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThat(service.updateCorrection(DATE, 3L, EDITED_CORRECTION)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void rejectsAnEditOnAReviewedDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(true)));
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> service.updateCorrection(DATE, 3L, EDITED_CORRECTION));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void rejectsAnEditUnderACategoryThatIsNotThere() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+        when(categoryRepository.findByName("Lakas")).thenReturn(Optional.empty());
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> service.updateCorrection(DATE, 3L, EDITED_CORRECTION));
         verify(correctionRepository, never()).save(any());
     }
 

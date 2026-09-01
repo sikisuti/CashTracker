@@ -49,15 +49,22 @@ export interface DayCorrection {
 }
 
 /**
- * The fields of a correction being added. The category is named rather than numbered, as it is on
- * the way back; the id and the pairings are the server's to decide -- a new correction claims no
- * transaction until the panel pairs it.
+ * The fields a correction is written with, whether it is being added to a day or rewritten in
+ * place. The category is named rather than numbered, as it is on the way back; the id is the
+ * server's to decide.
+ *
+ * <p>Pairings are sent only when a correction is added against one of the day's transactions --
+ * the button at the end of that transaction's row, which writes the correction and its claim on
+ * the row in one request. Left off, as the day summary's own form leaves it, the correction claims
+ * nothing until the panel pairs it; an edit must leave it off, since pairing is edited in the
+ * panel and the server refuses an edit that names any.
  */
-export interface NewCorrection {
+export interface CorrectionFields {
   category: string;
   comment: string;
   amount: number;
   onlyMove: boolean;
+  pairedTransactionIds?: number[];
 }
 
 /** Everything stored about one day, as returned by `GET /api/daily-balances/{date}`. */

@@ -15,7 +15,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BiConsumer;
 
 @Service
@@ -83,21 +82,48 @@ public class DailyBalanceService {
 
     /**
      * Adds a correction to a day, returning it as it was stored. Empty when the day has no stored
-     * balance -- there is nothing to hang the correction on. A day already reviewed, or a category
-     * no longer there, is a bad request instead: the day exists, the correction asked for is not
-     * one it can take. The new correction claims no transaction; pairing is a separate edit, made
-     * from the panel once the row is on screen beside the day's transactions.
+     * balance -- there is nothing to hang the correction on. A day already reviewed, a category no
+     * longer there, or a transaction that is not the day's own, is a bad request instead: the day
+     * exists, the correction asked for is not one it can take.
+     *
+     * <p>The correction claims the transactions the request names, and usually names none: pairing
+     * is a separate edit, made from the panel once the row is on screen beside the day's
+     * transactions. The one caller that names any is the button at the end of a transaction's row,
+     * which writes the correction and its claim on that transaction together -- neither half of
+     * that is worth storing without the other. What it claims is taken with the amount as written,
+     * unlike {@link #setPairedTransactions}, which has no amount to go on and so stores the sum.
      */
     @Transactional
-    public Optional<CorrectionDto> addCorrection(LocalDate date, NewCorrectionRequest request) {
+    public Optional<CorrectionDto> addCorrection(LocalDate date, CorrectionRequest request) {
         return openDay(date).map(balance -> {
             Category category = categoryRepository.findByName(request.category())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "no category named '" + request.category() + "'"));
 
             return CorrectionDto.from(correctionRepository.save(new Correction(balance, category,
-                    request.comment().strip(), request.amount(), request.onlyMove(), Set.of())));
+                    request.comment().strip(), request.amount(), request.onlyMove(),
+                    ownTransactions(request.pairedTransactionIds(), balance, date))));
         });
+    }
+
+    /**
+     * Rewrites a correction's own fields -- category, comment, amount and flag -- and returns it as
+     * it was stored. Empty when the day has no stored balance or holds no such correction, as for
+     * every other edit addressed at one; a reviewed day or a category no longer there is a bad
+     * request instead, exactly as when the correction was added.
+     *
+     * <p>What the correction claims is not touched: pairing is its own edit, made from the same
+     * panel, and a form that quietly released a row's transactions because it does not show them
+     * would take away more than it was asked to. See {@link Correction#edit} for what an amount
+     * typed against a paired correction means.
+     */
+    @Transactional
+    public Optional<CorrectionDto> updateCorrection(LocalDate date, long correctionId, CorrectionRequest request) {
+        return editCorrection(date, correctionId, (correction, balance) -> correction.edit(
+                categoryRepository.findByName(request.category())
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "no category named '" + request.category() + "'")),
+                request.comment().strip(), request.amount(), request.onlyMove()));
     }
 
     /**
@@ -131,14 +157,8 @@ public class DailyBalanceService {
     @Transactional
     public Optional<CorrectionDto> setPairedTransactions(
             LocalDate date, long correctionId, List<Long> transactionIds) {
-        return editCorrection(date, correctionId, (correction, balance) -> correction.setPairedTransactions(
-                transactionIds.stream()
-                        .distinct()
-                        .map(transactionId -> transactionRepository.findById(transactionId)
-                                .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
-                                .orElseThrow(() -> new IllegalArgumentException(
-                                        "transaction " + transactionId + " does not belong to " + date)))
-                        .toList()));
+        return editCorrection(date, correctionId, (correction, balance) ->
+                correction.setPairedTransactions(ownTransactions(transactionIds, balance, date)));
     }
 
     /**
@@ -199,6 +219,23 @@ public class DailyBalanceService {
                     edit.accept(correction, balance);
                     return CorrectionDto.from(correctionRepository.save(correction));
                 }));
+    }
+
+    /**
+     * The transactions a correction may claim, looked up by id: the day's own and no others. A
+     * pairing is a claim on money the same day holds, so one naming another day's transaction is
+     * the caller's mistake rather than an empty result. Repeats collapse -- a transaction is either
+     * claimed or it is not. Null stands for none, which is what a correction added without any
+     * sends.
+     */
+    private List<Transaction> ownTransactions(List<Long> transactionIds, DailyBalance balance, LocalDate date) {
+        return transactionIds == null ? List.of() : transactionIds.stream()
+                .distinct()
+                .map(transactionId -> transactionRepository.findById(transactionId)
+                        .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "transaction " + transactionId + " does not belong to " + date)))
+                .toList();
     }
 
     /**

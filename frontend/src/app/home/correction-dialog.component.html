@@ -2,7 +2,7 @@
 <dialog #dialog class="correction-dialog" (cancel)="cancel()">
   <form class="correction-form" (submit)="submit($event)">
     <header class="dialog-header">
-      <h2>Új korrekció</h2>
+      <h2>{{ title() }}</h2>
       <span class="day">{{ day().date | date: formats.date }}</span>
       <button type="button" class="close" aria-label="Bezárás" (click)="cancel()">×</button>
     </header>
@@ -12,6 +12,19 @@
         <p class="status error categories-error">
           A kategóriák betöltése nem sikerült.
           <button type="button" class="retry" (click)="loadCategories()">Újrapróbálkozás</button>
+        </p>
+      }
+
+      <!-- Opened from a transaction's row: the correction is written already claiming that row, so
+           the form says which one before it is sent. Not a field -- the claim is what the button
+           pressed meant, and the way to drop it is to cancel. -->
+      @if (pairWith(); as claimed) {
+        <p class="field claims">
+          <span class="field-label">Párosított tranzakció</span>
+          <span class="claimed">
+            {{ claimed.owner || claimed.type }} ·
+            {{ claimed.amount | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+          </span>
         </p>
       }
 
@@ -26,7 +39,7 @@
           <option value="" [selected]="!category()" disabled>
             {{ loadingCategories() ? 'Kategóriák betöltése…' : 'Válassz kategóriát' }}
           </option>
-          @for (name of categories(); track name) {
+          @for (name of options(); track name) {
             <option [value]="name" [selected]="name === category()">{{ name }}</option>
           }
         </select>
@@ -81,7 +94,7 @@
 
       <button type="button" class="cancel" [disabled]="saving()" (click)="cancel()">Mégse</button>
       <button type="submit" class="save" [disabled]="!complete() || saving()">
-        {{ saving() ? 'Mentés…' : 'Hozzáadás' }}
+        {{ saving() ? 'Mentés…' : saveLabel() }}
       </button>
     </footer>
   </form>

@@ -103,19 +103,32 @@ class TransactionServiceTest {
         verify(repository, never()).save(any());
     }
 
-    /** A settled day's transaction is re-filed like any other: a category moves no money. */
+    /** The day has been gone over, and what its rows are filed under was settled with it. */
     @Test
-    void filesATransactionOfAReviewedDay() {
+    void refusesToFileATransactionOfAReviewedDay() {
         DailyBalance reviewed = new DailyBalance(DATE, 4818549, false, false, true);
         Transaction transaction = new Transaction(reviewed, "kartyas vasarlas",
                 LocalDateTime.of(2026, 8, 19, 10, 30), -3200, "1234", "Bolt", "kenyer", null);
-        Category groceries = new Category("Elelmiszer");
         when(repository.findById(7L)).thenReturn(Optional.of(transaction));
-        when(categories.findByName("Elelmiszer")).thenReturn(Optional.of(groceries));
-        when(repository.save(transaction)).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(service.setCategory(7L, "Elelmiszer")).get()
-                .satisfies(stored -> assertThat(stored.category()).isEqualTo("Elelmiszer"));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> service.setCategory(7L, "Elelmiszer"))
+                .withMessageContaining("already reviewed");
+        assertThat(transaction.getCategory()).isNull();
+        verify(repository, never()).save(any());
+    }
+
+    /** The day is settled either way: clearing a category is as much an edit as writing one. */
+    @Test
+    void refusesToUnfileATransactionOfAReviewedDay() {
+        DailyBalance reviewed = new DailyBalance(DATE, 4818549, false, false, true);
+        Category groceries = new Category("Elelmiszer");
+        Transaction transaction = new Transaction(reviewed, "kartyas vasarlas",
+                LocalDateTime.of(2026, 8, 19, 10, 30), -3200, "1234", "Bolt", "kenyer", groceries);
+        when(repository.findById(7L)).thenReturn(Optional.of(transaction));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.setCategory(7L, null));
+        assertThat(transaction.getCategory()).isSameAs(groceries);
     }
 
     private static Transaction transaction(Category category) {
