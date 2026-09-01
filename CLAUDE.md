@@ -281,6 +281,25 @@ templates (no i18n extraction), and the shared `FORMATS` constant in the same fi
 display formats (`yyyy MMM dd` for dates, `yyyy MMMM` for month headings, whole-forint currency)
 so they cannot drift between templates.
 
+**Which months the list shows** is picked beside the page's own heading, as a start and an end
+month (`<input type="month">`, so both hold a `YYYY-MM` key — the same string `month.util` builds
+the list from, and nothing is converted between the two). The range is whole months either way:
+the start month's first day through the end month's last, which is what the line under the heading
+names and what the one `GET /api/daily-balances` asks for.
+
+Nothing is stored. The pickers open on the current month less two through the current month plus
+one, every visit — a picked range lasts as long as the page does, and reloading gets the default
+back. A draft only reaches the list when **Alkalmaz** is pressed (or Enter in either picker, the
+form's own submit), and a range that cannot be shown says why in Hungarian and disables the button
+rather than being quietly corrected: an end before the start, an emptied picker, or more than
+`MAX_MONTHS` at once — every month in the range is a rendered row whether or not it is expanded,
+so that last one is the page's limit and not the data's. Pressing the button on the range already
+on show re-reads nothing.
+
+The open months and the selected day are signals of their own, so a new range leaves them alone:
+a month outside it is simply not rendered and comes back open if the range reaches it again, and
+the panel falls back to its placeholder when the selected day drops out of range.
+
 A day row runs date, balance, review checkbox, unpaired spend, details arrow. The spend column is
 right-aligned where the balance beside it is left-aligned — it is the one figures are scanned down
 the list and compared — and it renders a dash rather than "0 Ft" for a day that spent nothing,

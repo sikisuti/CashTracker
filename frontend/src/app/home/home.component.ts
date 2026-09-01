@@ -18,12 +18,26 @@ import { CorrectionDragService } from './correction-drag.service';
 import { DailyBalance } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayDetailsPanelComponent } from './day-details-panel.component';
-import { DayEntry, MonthEntry } from './month.model';
-import { buildMonthWindow, monthWindowBounds, toDateKey } from './month.util';
+import { DayEntry, MonthEntry, MonthRange } from './month.model';
+import {
+  buildMonths,
+  isMonthKey,
+  monthKey,
+  monthRangeBounds,
+  monthsInRange,
+  toDateKey,
+} from './month.util';
 
-/** How far the month list reaches on either side of the current month. */
-const MONTHS_BACK = 12;
-const MONTHS_FORWARD = 12;
+/** Where the list opens before anyone touches the pickers, counted from the current month. */
+const MONTHS_BACK = 2;
+const MONTHS_FORWARD = 1;
+
+/**
+ * The widest span the pickers will accept. Nothing in the data forbids more; the page does --
+ * every month in the range is a rendered row whether or not it is expanded, so a range measured
+ * in centuries would build tens of thousands of them before the browser drew anything.
+ */
+const MAX_MONTHS = 120;
 
 @Component({
   selector: 'app-home',
@@ -41,10 +55,47 @@ export class HomeComponent {
 
   private readonly today = new Date();
   private readonly todayKey = toDateKey(this.today);
-  private readonly bounds = monthWindowBounds(this.today, MONTHS_BACK, MONTHS_FORWARD);
 
-  protected readonly rangeStart = this.bounds.from;
-  protected readonly rangeEnd = this.bounds.to;
+  /** What the pickers hold on a first visit, and only then: the range is not stored anywhere. */
+  private readonly defaultRange: MonthRange = {
+    start: monthKey(this.today, -MONTHS_BACK),
+    end: monthKey(this.today, MONTHS_FORWARD),
+  };
+
+  /** The range the list is actually showing. Only Alkalmaz moves it. */
+  private readonly appliedRange = signal<MonthRange>(this.defaultRange);
+
+  /**
+   * What stands in the pickers, which is not yet what the list shows -- that is the whole point of
+   * the button between them. Two signals rather than one range, since the two inputs write
+   * separately and a half-edited pair is a state the form has to be able to hold.
+   */
+  protected readonly draftStart = signal(this.defaultRange.start);
+  protected readonly draftEnd = signal(this.defaultRange.end);
+
+  /** Why the drafted range cannot be applied, or null when it can. Shown, and disables Alkalmaz. */
+  protected readonly rangeError = computed<string | null>(() => {
+    const range = { start: this.draftStart(), end: this.draftEnd() };
+    if (!isMonthKey(range.start) || !isMonthKey(range.end)) {
+      return 'Adj meg kezdő és záró hónapot.';
+    }
+
+    const months = monthsInRange(range);
+    if (months < 1) {
+      return 'A záró hónap nem lehet korábbi a kezdőnél.';
+    }
+    if (months > MAX_MONTHS) {
+      return `Egyszerre legfeljebb ${MAX_MONTHS} hónap jeleníthető meg.`;
+    }
+
+    return null;
+  });
+
+  private readonly bounds = computed(() => monthRangeBounds(this.appliedRange()));
+
+  /** First and last day on show: the opening month's first day, the closing month's last. */
+  protected readonly rangeStart = computed(() => this.bounds().from);
+  protected readonly rangeEnd = computed(() => this.bounds().to);
 
   private readonly balances = signal<ReadonlyMap<string, DailyBalance>>(new Map());
   protected readonly loading = signal(true);
@@ -52,9 +103,7 @@ export class HomeComponent {
   protected readonly reviewFailed = signal(false);
   protected readonly moveFailed = signal(false);
 
-  protected readonly months = computed(() =>
-    buildMonthWindow(this.today, MONTHS_BACK, MONTHS_FORWARD, this.balances()),
-  );
+  protected readonly months = computed(() => buildMonths(this.appliedRange(), this.balances()));
 
   /** Keys of the months currently expanded; the current month starts open. */
   private readonly expandedKeys = signal<ReadonlySet<string>>(new Set([this.todayKey.slice(0, 7)]));
@@ -90,6 +139,9 @@ export class HomeComponent {
     // selection and the open months are signals of their own, so they survive the reload.
     effect(() => {
       this.dataRefresh.revision();
+      // Read here too, though load() reads it as well: which months are on show decides which
+      // balances to ask for, so applying a new range reloads the list exactly as an import does.
+      this.appliedRange();
       this.load();
     });
 
@@ -111,7 +163,7 @@ export class HomeComponent {
     this.loadFailed.set(false);
 
     this.dailyBalanceService
-      .getInRange(toDateKey(this.rangeStart), toDateKey(this.rangeEnd))
+      .getInRange(toDateKey(this.rangeStart()), toDateKey(this.rangeEnd()))
       .subscribe({
         next: (balances) => {
           this.balances.set(new Map(balances.map((balance) => [balance.date, balance])));
@@ -122,6 +174,31 @@ export class HomeComponent {
           this.loading.set(false);
         },
       });
+  }
+
+  /**
+   * Puts the drafted range on the list, which reloads it. Nothing happens for a range that cannot
+   * be applied, or for one already on show -- re-pressing the button should not re-fetch a year of
+   * balances. The submit is the form's, so Enter in either picker applies as the button does.
+   */
+  protected apply(event: Event): void {
+    event.preventDefault();
+
+    const range = { start: this.draftStart(), end: this.draftEnd() };
+    const current = this.appliedRange();
+    if (this.rangeError() || (range.start === current.start && range.end === current.end)) {
+      return;
+    }
+
+    this.appliedRange.set(range);
+  }
+
+  protected setDraftStart(event: Event): void {
+    this.draftStart.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setDraftEnd(event: Event): void {
+    this.draftEnd.set((event.target as HTMLInputElement).value);
   }
 
   protected isExpanded(month: MonthEntry): boolean {

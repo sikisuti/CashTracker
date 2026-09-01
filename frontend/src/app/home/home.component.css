@@ -2,7 +2,16 @@
   display: block;
 }
 
+/* Title on the left, the pickers that decide what is under it on the right, on one line while
+   there is room and stacked when there is not. Both are hung from the top rather than aligned
+   along their bottoms: the form grows a line taller whenever it has a complaint to make, and
+   hanging it that way is what stops that pushing the heading beside it about. */
 .page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
   margin-bottom: 1.5rem;
 }
 
@@ -12,9 +21,60 @@
   font-weight: 600;
 }
 
-.page-header p {
+.page-title p {
   margin: 0.25rem 0 0;
   color: var(--text-muted);
+}
+
+.range-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.range-field input {
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.apply {
+  padding: 0.4375rem 0.875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.apply:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Takes the whole width of the form so it wraps under the fields rather than pushing them
+   about as the message changes length. */
+.range-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.75rem;
+  text-align: right;
 }
 
 .status {

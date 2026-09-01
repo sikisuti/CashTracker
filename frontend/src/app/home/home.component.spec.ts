@@ -18,6 +18,12 @@ describe('HomeComponent', () => {
   const monthKey = toDateKey(today).slice(0, 7);
   const daysThisMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
 
+  /** The range nobody has touched the pickers on: current month - 2 through current month + 1. */
+  const defaultFrom = new Date(today.getFullYear(), today.getMonth() - 2, 1);
+  const defaultTo = new Date(today.getFullYear(), today.getMonth() + 2, 0);
+  const monthValue = (offset: number): string =>
+    toDateKey(new Date(today.getFullYear(), today.getMonth() + offset, 1)).slice(0, 7);
+
   const balanceOn = (day: number, overrides: Partial<DailyBalance> = {}): DailyBalance => ({
     date: toDateKey(new Date(today.getFullYear(), today.getMonth(), day)),
     balance: 1000 * day,
@@ -67,26 +73,24 @@ describe('HomeComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('999');
   });
 
-  it('should request exactly the twelve months either side of the current month', () => {
+  it('should open on the two months before the current one and the one after it', () => {
     const fixture = TestBed.createComponent(HomeComponent);
     fixture.detectChanges();
 
     const request = httpMock.expectOne((r) => r.url === '/api/daily-balances');
-    const expectedFrom = new Date(today.getFullYear(), today.getMonth() - 12, 1);
-    const expectedTo = new Date(today.getFullYear(), today.getMonth() + 13, 0);
 
-    expect(request.request.params.get('from')).toBe(toDateKey(expectedFrom));
-    expect(request.request.params.get('to')).toBe(toDateKey(expectedTo));
+    expect(request.request.params.get('from')).toBe(toDateKey(defaultFrom));
+    expect(request.request.params.get('to')).toBe(toDateKey(defaultTo));
 
     request.flush([]);
   });
 
-  it('should list twenty-five months with the current one in the middle', () => {
+  it('should list the four default months with the current one third', () => {
     const fixture = render([]);
 
     const months = fixture.nativeElement.querySelectorAll('.month');
-    expect(months.length).toBe(25);
-    expect(months[12].classList.contains('current')).toBe(true);
+    expect(months.length).toBe(4);
+    expect(months[2].classList.contains('current')).toBe(true);
   });
 
   it('should render the months as an unnumbered list', () => {
@@ -122,10 +126,7 @@ describe('HomeComponent', () => {
     ];
     const format = (date: Date) =>
       `${date.getFullYear()} ${months[date.getMonth()]} ${String(date.getDate()).padStart(2, '0')}`;
-    const from = new Date(today.getFullYear(), today.getMonth() - 12, 1);
-    const to = new Date(today.getFullYear(), today.getMonth() + 13, 0);
-
-    expect(textOf(fixture, '.page-header p')).toBe(`${format(from)} – ${format(to)}`);
+    expect(textOf(fixture, '.page-title p')).toBe(`${format(defaultFrom)} – ${format(defaultTo)}`);
   });
 
   it('should head each month with the Hungarian month name', () => {
@@ -449,6 +450,123 @@ describe('HomeComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.status.error')).toBeNull();
+  });
+
+  describe('picking the months on show', () => {
+    const pickerOf = (fixture: ComponentFixture<HomeComponent>, which: 0 | 1): HTMLInputElement =>
+      fixture.nativeElement.querySelectorAll('.range-picker input[type="month"]')[which];
+
+    /** Types a month into one of the pickers, as choosing one in the browser does. */
+    const pick = (fixture: ComponentFixture<HomeComponent>, which: 0 | 1, value: string): void => {
+      const input = pickerOf(fixture, which);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+
+    const applyButton = (fixture: ComponentFixture<HomeComponent>): HTMLButtonElement =>
+      fixture.nativeElement.querySelector('.range-picker .apply');
+
+    const apply = (fixture: ComponentFixture<HomeComponent>): void => {
+      applyButton(fixture).click();
+      fixture.detectChanges();
+    };
+
+    it('should seed the pickers with the default range', () => {
+      const fixture = render([]);
+
+      expect(pickerOf(fixture, 0).value).toBe(monthValue(-2));
+      expect(pickerOf(fixture, 1).value).toBe(monthValue(1));
+    });
+
+    it('should leave the list alone until the range is applied', () => {
+      const fixture = render([]);
+
+      pick(fixture, 0, monthValue(0));
+
+      expect(fixture.nativeElement.querySelectorAll('.month').length).toBe(4);
+      httpMock.expectNone((request) => request.url === '/api/daily-balances');
+    });
+
+    it('should ask for the picked range and show exactly its months', () => {
+      const fixture = render([]);
+
+      pick(fixture, 0, monthValue(0));
+      pick(fixture, 1, monthValue(0));
+      apply(fixture);
+
+      const request = httpMock.expectOne((r) => r.url === '/api/daily-balances');
+      expect(request.request.params.get('from')).toBe(
+        toDateKey(new Date(today.getFullYear(), today.getMonth(), 1)),
+      );
+      expect(request.request.params.get('to')).toBe(
+        toDateKey(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+      );
+
+      request.flush([]);
+      fixture.detectChanges();
+
+      const months = fixture.nativeElement.querySelectorAll('.month');
+      expect(months.length).toBe(1);
+      expect(months[0].classList.contains('current')).toBe(true);
+    });
+
+    /** The opening month's first day through the closing month's last, which the header names. */
+    it('should cover whole months, however the range was picked', () => {
+      const fixture = render([]);
+
+      pick(fixture, 0, '2026-02');
+      pick(fixture, 1, '2026-04');
+      apply(fixture);
+
+      const request = httpMock.expectOne((r) => r.url === '/api/daily-balances');
+      expect(request.request.params.get('from')).toBe('2026-02-01');
+      expect(request.request.params.get('to')).toBe('2026-04-30');
+
+      request.flush([]);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelectorAll('.month').length).toBe(3);
+    });
+
+    it('should refuse a range that ends before it starts, saying so in Hungarian', () => {
+      const fixture = render([]);
+
+      pick(fixture, 1, monthValue(-3));
+
+      expect(applyButton(fixture).disabled).toBe(true);
+      expect(textOf(fixture, '.range-error')).toBe('A záró hónap nem lehet korábbi a kezdőnél.');
+
+      apply(fixture);
+      httpMock.expectNone((request) => request.url === '/api/daily-balances');
+    });
+
+    it('should refuse an emptied picker', () => {
+      const fixture = render([]);
+
+      pick(fixture, 0, '');
+
+      expect(applyButton(fixture).disabled).toBe(true);
+      expect(textOf(fixture, '.range-error')).toBe('Adj meg kezdő és záró hónapot.');
+    });
+
+    it('should refuse a range too wide to draw', () => {
+      const fixture = render([]);
+
+      pick(fixture, 0, '2000-01');
+      pick(fixture, 1, '2099-12');
+
+      expect(applyButton(fixture).disabled).toBe(true);
+      expect(textOf(fixture, '.range-error')).toContain('legfeljebb 120 hónap');
+    });
+
+    it('should not read the balances again for the range already on show', () => {
+      const fixture = render([]);
+
+      apply(fixture);
+
+      httpMock.expectNone((request) => request.url === '/api/daily-balances');
+    });
   });
 
   describe('dropping a correction on a day', () => {

@@ -1,5 +1,5 @@
 import { DailyBalance } from './daily-balance.model';
-import { DayEntry, MonthEntry } from './month.model';
+import { DayEntry, MonthEntry, MonthRange } from './month.model';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
@@ -13,21 +13,49 @@ function startOfMonth(anchor: Date, offset: number): Date {
   return new Date(anchor.getFullYear(), anchor.getMonth() + offset, 1);
 }
 
-/** Last day of the month `offset` months away from `anchor` (day 0 = last day of the month before). */
-function endOfMonth(anchor: Date, offset: number): Date {
-  return new Date(anchor.getFullYear(), anchor.getMonth() + offset + 1, 0);
+/**
+ * `YYYY-MM` key of the month `offset` months away from `anchor`. The same string an
+ * `<input type="month">` holds, so the pickers above the list and the list itself speak the one
+ * vocabulary and nothing has to be converted between them.
+ */
+export function monthKey(anchor: Date, offset = 0): string {
+  const first = startOfMonth(anchor, offset);
+  return `${first.getFullYear()}-${pad(first.getMonth() + 1)}`;
+}
+
+/** Whether a string is a month key at all -- an emptied picker gives `''`. */
+export function isMonthKey(value: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+/** First day of the month a key names. */
+function parseMonthKey(key: string): Date {
+  const [year, month] = key.split('-').map(Number);
+  return new Date(year, month - 1, 1);
 }
 
 /**
- * Inclusive first/last calendar day covered by a window of whole months around `anchor` -- the
- * date range to ask the backend for.
+ * How many whole months the range covers, both ends included. Zero or less when the end precedes
+ * the start, which is what makes this the one test of a range's validity as well as its size.
  */
-export function monthWindowBounds(
-  anchor: Date,
-  monthsBack: number,
-  monthsForward: number,
-): { from: Date; to: Date } {
-  return { from: startOfMonth(anchor, -monthsBack), to: endOfMonth(anchor, monthsForward) };
+export function monthsInRange(range: MonthRange): number {
+  const start = parseMonthKey(range.start);
+  const end = parseMonthKey(range.end);
+
+  return (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + 1;
+}
+
+/**
+ * Inclusive first/last calendar day the range covers -- the first day of its opening month to the
+ * last day of its closing one, which is the date range to ask the backend for.
+ */
+export function monthRangeBounds(range: MonthRange): { from: Date; to: Date } {
+  const end = parseMonthKey(range.end);
+
+  return {
+    from: parseMonthKey(range.start),
+    to: new Date(end.getFullYear(), end.getMonth() + 1, 0),
+  };
 }
 
 function buildDays(
@@ -51,24 +79,22 @@ function buildDays(
 }
 
 /**
- * The whole months from `monthsBack` before `anchor` to `monthsForward` after it, oldest first,
- * with each day joined to its stored balance (null where the database has no row).
+ * The whole months the range covers, oldest first, with each day joined to its stored balance
+ * (null where the database has no row). A range whose end precedes its start builds nothing.
  */
-export function buildMonthWindow(
-  anchor: Date,
-  monthsBack: number,
-  monthsForward: number,
+export function buildMonths(
+  range: MonthRange,
   balances: ReadonlyMap<string, DailyBalance>,
 ): MonthEntry[] {
-  const monthCount = monthsBack + monthsForward + 1;
+  const first = parseMonthKey(range.start);
 
-  return Array.from({ length: monthCount }, (_, index) => {
-    const first = startOfMonth(anchor, index - monthsBack);
-    const days = buildDays(first.getFullYear(), first.getMonth(), balances);
+  return Array.from({ length: Math.max(monthsInRange(range), 0) }, (_, index) => {
+    const month = startOfMonth(first, index);
+    const days = buildDays(month.getFullYear(), month.getMonth(), balances);
 
     return {
-      key: `${first.getFullYear()}-${pad(first.getMonth() + 1)}`,
-      date: first,
+      key: monthKey(month),
+      date: month,
       days,
       openingBalance: days.find((day) => day.balance !== null)?.balance ?? null,
     };

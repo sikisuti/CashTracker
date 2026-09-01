@@ -21,3 +21,12 @@ export interface MonthEntry {
   /** Balance of the first day in the month that has one, or null when the month has no data. */
   openingBalance: DailyBalance | null;
 }
+
+/**
+ * An inclusive span of whole months, both ends a `YYYY-MM` key -- what the pickers above the month
+ * list hold, and what decides which months the list shows.
+ */
+export interface MonthRange {
+  start: string;
+  end: string;
+}
