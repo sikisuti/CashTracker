@@ -293,6 +293,19 @@ the row. Under 64rem the columns stack, the panel pins to the top of the scrollp
 column itself is what sticks there — stacked, it is only as tall as the panel, so the wrapper
 inside it has nowhere to slide), and the connector goes for want of a gutter to draw it in.
 
+A transaction's **category is picked from the panel**, in the cell that used to only name it
+(`PUT /api/transactions/{id}/category`, the name or `null`, answering with the stored row). It is
+written as soon as it is chosen -- one field, nothing else on the row to save alongside it -- and
+the day is not reloaded: filing moves no money, so neither the balance nor the unpaired spend can
+have changed. The row does move, to its place in the category order the list is sorted by. Unlike
+every other edit the panel offers, a **reviewed day takes this one**: reviewing settles what a day
+cost, filing says what it was for, and the rows most worth filing by hand are the old ones an
+import left uncategorised (a matching rule added today already reaches back over them whatever day
+they sit on). The pickers are held back until the categories arrive, and if they never do: one
+that did not yet hold the category a row carries would show that row as filed under nothing, so
+until then -- and after a failed load, which offers a retry -- the cell reads as plain text as it
+did before. A category the table no longer holds is offered too, for the row that carries it.
+
 The panel is reused as the selection moves, so it loads through an effect rather than
 `ngOnInit`, and that effect deliberately keys on the day's *key*: the `DayEntry` objects are
 rebuilt whenever any balance changes, and ticking a review checkbox must not re-request the open

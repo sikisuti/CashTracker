@@ -273,9 +273,11 @@
 }
 
 /* Shares rather than rem, so the columns give way together as the panel narrows. The corrections
-   carry one column more, so their category takes the smaller share of the two. */
+   carry one column more, so their category takes the smaller share of the two. The transactions'
+   is the wider of the two for a second reason: theirs holds a picker, whose arrow takes room from
+   the word beside it. */
 .transactions .category {
-  width: 22%;
+  width: 26%;
 }
 
 .corrections .category {
@@ -285,7 +287,7 @@
 /* The name is the row's subject and the comment its footnote, so the name gets the narrower share
    and the comment the rest. */
 .transactions .what {
-  width: 26%;
+  width: 24%;
 }
 
 /* Holds the badges and either the listbox or the transactions chosen from it. Sized as a share
@@ -482,6 +484,48 @@
 .pair:disabled {
   color: var(--text-muted);
   cursor: progress;
+}
+
+/* The picker a transaction is filed with. Drawn as the word it replaces until it is pointed at,
+   so the column still reads as a column of categories rather than a wall of boxes; the border and
+   the ground arrive on hover and focus, where a control has to look like one. Held to its cell,
+   like the pairing listbox, so a long category name is cut off rather than widening the column. */
+.category-picker {
+  width: 100%;
+  max-width: 100%;
+  padding: 0 0.125rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.category-picker:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.category-picker:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Held while the filing is written -- the row is about to say something else. */
+.category-picker:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* Nothing filed yet: the picker reads as the want of a category did before it was one. */
+.category-picker.unfiled {
+  color: var(--text-muted);
+  font-style: italic;
+  font-weight: 400;
 }
 
 /* Not a category but the want of one, so it gives up the weight the real names carry. */

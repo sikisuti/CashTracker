@@ -10,8 +10,10 @@ import {
   signal,
 } from '@angular/core';
 import { Observable, Subscription } from 'rxjs';
+import { CategoryService } from '../categories/category.service';
 import { FORMATS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
+import { TransactionService } from '../transactions/transaction.service';
 import { sortByCategory } from './category-sort.util';
 import { CorrectionDragService } from './correction-drag.service';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
@@ -47,6 +49,8 @@ export class DayDetailsPanelComponent {
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
+  private readonly transactionService = inject(TransactionService);
+  private readonly categoryService = inject(CategoryService);
   private readonly dataRefresh = inject(DataRefreshService);
   private readonly correctionDrag = inject(CorrectionDragService);
   /** Formats amounts outside the template, so a label built in code reads like the ones in it. */
@@ -112,8 +116,12 @@ export class DayDetailsPanelComponent {
 
   private pending: Subscription | null = null;
   private rowRequest: Subscription | null = null;
+  private categoryRequest: Subscription | null = null;
+  private filingRequest: Subscription | null = null;
 
   constructor() {
+    this.loadCategories();
+
     effect(() => {
       this.retries();
       // An import can add transactions to the very day on screen, so the panel follows a refresh
@@ -134,6 +142,8 @@ export class DayDetailsPanelComponent {
     inject(DestroyRef).onDestroy(() => {
       this.pending?.unsubscribe();
       this.rowRequest?.unsubscribe();
+      this.categoryRequest?.unsubscribe();
+      this.filingRequest?.unsubscribe();
       this.stopWaiting();
     });
   }
@@ -226,6 +236,74 @@ export class DayDetailsPanelComponent {
     );
 
     return `${transaction.owner || transaction.type} · ${amount}`;
+  }
+
+  /**
+   * Every category the pickers offer, in name order. Read once for the panel rather than once per
+   * day: the panel outlives the selection, and the categories do not change while it is open.
+   * Empty until they arrive, which is what holds the pickers back -- a dropdown that does not yet
+   * hold the category a row is filed under would show it as filed under nothing.
+   */
+  protected readonly categories = signal<string[]>([]);
+  protected readonly categoriesFailed = signal(false);
+
+  /** The transaction whose filing is in flight, so its picker can be held while it is written. */
+  protected readonly filing = signal<number | null>(null);
+  /** The transaction whose filing failed last, so the message can name the row it was meant for. */
+  protected readonly filingFailed = signal<number | null>(null);
+
+  protected loadCategories(): void {
+    this.categoriesFailed.set(false);
+
+    this.categoryRequest = this.categoryService.getAll().subscribe({
+      next: (categories) => this.categories.set(categories.map((category) => category.name)),
+      error: () => this.categoriesFailed.set(true),
+    });
+  }
+
+  /**
+   * What a transaction's picker offers: every category, plus the one the row is already filed
+   * under if that is not among them. A category the table no longer holds is still what this row
+   * says, and a picker that quietly showed something else would misreport the stored day.
+   */
+  protected optionsFor(transaction: DayTransaction): string[] {
+    const categories = this.categories();
+    const filed = transaction.category;
+
+    return !filed || categories.includes(filed) ? categories : [filed, ...categories];
+  }
+
+  /**
+   * Files a transaction under the category picked for it. Written as soon as it is chosen -- one
+   * field, one answer, with nothing else on the row to save alongside it.
+   *
+   * <p>Nothing else in the day is reloaded: a category moves no money, so neither the balance nor
+   * the spending no correction accounts for can have changed. The row does move, to its place
+   * among the rows of its new category, since the list is in that order.
+   */
+  protected file(transaction: DayTransaction, picker: HTMLSelectElement): void {
+    const chosen = picker.value || null;
+    if (chosen === (transaction.category ?? null)) {
+      return;
+    }
+
+    this.filing.set(transaction.id);
+    this.filingFailed.set(null);
+    this.filingRequest?.unsubscribe();
+
+    this.filingRequest = this.transactionService.setCategory(transaction.id, chosen).subscribe({
+      next: (stored) => {
+        this.filing.set(null);
+        this.replaceTransaction(stored);
+      },
+      // Nothing was written, and the row still says what it did -- but the picker does not, since
+      // what it shows was changed by the browser rather than by the list it is drawn from.
+      error: () => {
+        this.filing.set(null);
+        this.filingFailed.set(transaction.id);
+        picker.value = transaction.category ?? '';
+      },
+    });
   }
 
   /**
@@ -378,6 +456,18 @@ export class DayDetailsPanelComponent {
     );
   }
 
+  /** Puts the stored transaction back in the list, in the place the one it replaces held. */
+  private replaceTransaction(stored: DayTransaction): void {
+    this.details.update((details) =>
+      details
+        ? {
+            ...details,
+            transactions: details.transactions.map((row) => (row.id === stored.id ? stored : row)),
+          }
+        : details,
+    );
+  }
+
   private drop(correctionId: number): void {
     this.details.update((details) =>
       details
@@ -394,8 +484,11 @@ export class DayDetailsPanelComponent {
     this.pending?.unsubscribe();
     // Likewise a row edit still in flight, whose answer would land in the newly opened day.
     this.rowRequest?.unsubscribe();
+    this.filingRequest?.unsubscribe();
     this.editing.set(null);
     this.rowError.set(null);
+    this.filing.set(null);
+    this.filingFailed.set(null);
     this.details.set(null);
     this.loadFailed.set(false);
     // The form is for the day that was open, so it goes with it rather than following the panel.

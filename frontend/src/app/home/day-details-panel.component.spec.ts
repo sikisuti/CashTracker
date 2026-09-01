@@ -62,12 +62,26 @@ describe('DayDetailsPanelComponent', () => {
     fixture.detectChanges();
   });
 
-  /** Creates the panel for a day with a stored balance and answers its one request. */
-  function render(response: DayDetails): ComponentFixture<DayDetailsPanelComponent> {
+  /** What the pickers in the transactions table offer, unless a test says otherwise. */
+  const CATEGORIES = ['Élelmiszer', 'Lakás'];
+
+  /** Answers the panel's one request for the categories its pickers offer. */
+  function flushCategories(names: string[] = CATEGORIES): void {
+    httpMock
+      .expectOne('/api/categories')
+      .flush(names.map((name, index) => ({ id: index + 1, name })));
+  }
+
+  /** Creates the panel for a day with a stored balance and answers the requests it makes. */
+  function render(
+    response: DayDetails,
+    categories: string[] = CATEGORIES,
+  ): ComponentFixture<DayDetailsPanelComponent> {
     const fixture = TestBed.createComponent(DayDetailsPanelComponent);
     fixture.componentRef.setInput('day', day());
     fixture.detectChanges();
 
+    flushCategories(categories);
     httpMock.expectOne(url).flush(response);
     fixture.detectChanges();
 
@@ -130,7 +144,7 @@ describe('DayDetailsPanelComponent', () => {
 
     // One line per row, category first: nothing is a heading over the row or a line under it.
     const cells = fixture.nativeElement.querySelectorAll('.transactions tbody td');
-    expect(cells[0].textContent.trim()).toBe('Élelmiszer');
+    expect(cells[0].querySelector('.category-picker').value).toBe('Élelmiszer');
     expect(cells[1].textContent.trim()).toBe('Bolt');
     expect(cells[2].textContent.trim()).toBe('kenyér');
     expect(cells[3].textContent.trim()).toBe(`-3${NBSP}200${NBSP}Ft`);
@@ -212,13 +226,12 @@ describe('DayDetailsPanelComponent', () => {
     // No headings between the rows -- the category is on each row, repeated as often as it holds.
     expect(fixture.nativeElement.querySelectorAll('.transactions .group-heading')).toHaveLength(0);
 
-    const categories = fixture.nativeElement.querySelectorAll('.transactions tbody td.category');
-    expect([...categories].map((cell: Element) => cell.textContent!.trim())).toEqual([
-      'Élelmiszer',
-      'Élelmiszer',
-      'Lakás',
-      'nincs kategória',
-    ]);
+    const categories = fixture.nativeElement.querySelectorAll('.transactions .category-picker');
+    expect(
+      [...categories].map((picker: HTMLSelectElement) =>
+        picker.selectedOptions[0].textContent!.trim(),
+      ),
+    ).toEqual(['Élelmiszer', 'Élelmiszer', 'Lakás', 'nincs kategória']);
 
     const owners = fixture.nativeElement.querySelectorAll('.transactions .owner');
     expect([...owners].map((owner: Element) => owner.textContent!.trim())).toEqual([
@@ -1012,6 +1025,214 @@ describe('DayDetailsPanelComponent', () => {
     });
   });
 
+  describe('filing a transaction under a category', () => {
+    const transaction = (id: number, category: string | null, owner = `Bolt ${id}`) => ({
+      id,
+      date: key,
+      type: 'kártyás vásárlás',
+      transactionDateTime: null,
+      amount: -3200,
+      accountNumber: '',
+      owner,
+      comment: '',
+      category,
+    });
+
+    const urlOf = (id: number) => `/api/transactions/${id}/category`;
+
+    const pickerOf = (
+      fixture: ComponentFixture<DayDetailsPanelComponent>,
+      row = 0,
+    ): HTMLSelectElement =>
+      fixture.nativeElement.querySelectorAll('.transactions .category-picker')[row];
+
+    /** Picks a category the way the user does: the browser sets the value, then tells the app. */
+    const pick = (picker: HTMLSelectElement, category: string): void => {
+      picker.value = category;
+      picker.dispatchEvent(new Event('change'));
+    };
+
+    it('should offer every category, with the want of one at the top', () => {
+      const fixture = render(details({ transactions: [transaction(7, 'Élelmiszer')] }));
+
+      const options = [...pickerOf(fixture).options].map((option) => option.textContent!.trim());
+      expect(options).toEqual(['nincs kategória', 'Élelmiszer', 'Lakás']);
+      expect(pickerOf(fixture).value).toBe('Élelmiszer');
+    });
+
+    it('should stand on the want of a category for an unfiled transaction', () => {
+      const fixture = render(details({ transactions: [transaction(7, null)] }));
+
+      expect(pickerOf(fixture).value).toBe('');
+      expect(pickerOf(fixture).selectedOptions[0].textContent!.trim()).toBe('nincs kategória');
+    });
+
+    /** A row says what it says: a picker that dropped its category would misreport the day. */
+    it('should keep a category the list no longer holds', () => {
+      const fixture = render(details({ transactions: [transaction(7, 'Régi kategória')] }));
+
+      expect([...pickerOf(fixture).options].map((option) => option.textContent!.trim())).toEqual([
+        'nincs kategória',
+        'Régi kategória',
+        'Élelmiszer',
+        'Lakás',
+      ]);
+      expect(pickerOf(fixture).value).toBe('Régi kategória');
+    });
+
+    /** Filing moves no money, so a settled day takes it as any other day does. */
+    it('should offer the picker on a reviewed day too', () => {
+      const fixture = render(details({ transactions: [transaction(7, 'Élelmiszer')] }));
+
+      expect(fixture.nativeElement.querySelector('.add-correction')).toBeNull();
+      expect(pickerOf(fixture)).not.toBeUndefined();
+    });
+
+    it('should store the picked category at once, naming it', () => {
+      const fixture = render(details({ transactions: [transaction(7, null)] }));
+
+      pick(pickerOf(fixture), 'Élelmiszer');
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(urlOf(7));
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ category: 'Élelmiszer' });
+    });
+
+    it('should file a transaction under no category at all', () => {
+      const fixture = render(details({ transactions: [transaction(7, 'Élelmiszer')] }));
+
+      pick(pickerOf(fixture), '');
+      fixture.detectChanges();
+
+      expect(httpMock.expectOne(urlOf(7)).request.body).toEqual({ category: null });
+    });
+
+    it('should store nothing when the category picked is the one already filed', () => {
+      const fixture = render(details({ transactions: [transaction(7, 'Élelmiszer')] }));
+
+      pick(pickerOf(fixture), 'Élelmiszer');
+      fixture.detectChanges();
+
+      httpMock.expectNone(urlOf(7));
+    });
+
+    /** A category moves no money, so nothing else on the day can have changed. */
+    it('should show the stored category without reloading the day', () => {
+      const fixture = render(details({ transactions: [transaction(7, null)] }));
+
+      pick(pickerOf(fixture), 'Élelmiszer');
+      fixture.detectChanges();
+
+      httpMock.expectOne(urlOf(7)).flush(transaction(7, 'Élelmiszer'));
+      fixture.detectChanges();
+
+      httpMock.expectNone(url);
+      expect(pickerOf(fixture).value).toBe('Élelmiszer');
+    });
+
+    /** The list is in category order, so a re-filed row takes its place among its neighbours. */
+    it('should move the row to its place in the category order', () => {
+      const fixture = render(
+        details({
+          transactions: [transaction(7, null, 'Bolt'), transaction(8, 'Lakás', 'Bérlet')],
+        }),
+      );
+
+      // The unfiled row sorts last, so it is the second picker that is the one to change.
+      pick(pickerOf(fixture, 1), 'Élelmiszer');
+      fixture.detectChanges();
+      httpMock.expectOne(urlOf(7)).flush(transaction(7, 'Élelmiszer', 'Bolt'));
+      fixture.detectChanges();
+
+      const owners = fixture.nativeElement.querySelectorAll('.transactions .owner');
+      expect([...owners].map((owner: Element) => owner.textContent!.trim())).toEqual([
+        'Bolt',
+        'Bérlet',
+      ]);
+    });
+
+    it('should hold the picker while the filing is in flight', () => {
+      const fixture = render(details({ transactions: [transaction(7, null)] }));
+
+      pick(pickerOf(fixture), 'Élelmiszer');
+      fixture.detectChanges();
+
+      expect(pickerOf(fixture).disabled).toBe(true);
+
+      httpMock.expectOne(urlOf(7)).flush(transaction(7, 'Élelmiszer'));
+      fixture.detectChanges();
+
+      expect(pickerOf(fixture).disabled).toBe(false);
+    });
+
+    /** Nothing was written, so the picker has to go back to saying what the row still says. */
+    it('should report a failed filing in Hungarian and put the picker back', () => {
+      const fixture = render(details({ transactions: [transaction(7, 'Lakás')] }));
+
+      pick(pickerOf(fixture), 'Élelmiszer');
+      fixture.detectChanges();
+      httpMock.expectOne(urlOf(7)).flush('boom', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.filing-error')).toBe('A kategória mentése nem sikerült.');
+      expect(pickerOf(fixture).value).toBe('Lakás');
+    });
+
+    /** A picker that did not hold the row's own category would show it as filed under nothing. */
+    it('should keep reading as plain text when the categories cannot be loaded', () => {
+      const fixture = failedCategories();
+
+      expect(fixture.nativeElement.querySelector('.category-picker')).toBeNull();
+      expect(textOf(fixture, '.transactions tbody td.category')).toBe('Élelmiszer');
+      expect(textOf(fixture, '.categories-error')).toContain('nem sikerült');
+    });
+
+    it('should offer the pickers once a retried category load comes through', () => {
+      const fixture = failedCategories();
+
+      fixture.nativeElement.querySelector('.categories-error .retry').click();
+      fixture.detectChanges();
+      flushCategories();
+      fixture.detectChanges();
+
+      expect(pickerOf(fixture).value).toBe('Élelmiszer');
+      expect(fixture.nativeElement.querySelector('.categories-error')).toBeNull();
+    });
+
+    /** They are the panel's, not the day's: the selection moves, the categories do not. */
+    it('should read the categories once however many days are opened', () => {
+      const fixture = render(details());
+
+      fixture.componentRef.setInput('day', {
+        ...day(),
+        key: '2026-08-20',
+        date: new Date(2026, 7, 20),
+      });
+      fixture.detectChanges();
+
+      httpMock.expectOne('/api/daily-balances/2026-08-20').flush(details());
+      fixture.detectChanges();
+
+      httpMock.expectNone('/api/categories');
+    });
+
+    /** A day of one filed transaction, shown by a panel whose categories never arrived. */
+    function failedCategories(): ComponentFixture<DayDetailsPanelComponent> {
+      const fixture = TestBed.createComponent(DayDetailsPanelComponent);
+      fixture.componentRef.setInput('day', day());
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne('/api/categories')
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+      httpMock.expectOne(url).flush(details({ transactions: [transaction(7, 'Élelmiszer')] }));
+      fixture.detectChanges();
+
+      return fixture;
+    }
+  });
+
   describe('adding a correction', () => {
     const openDay = (overrides: Partial<DayDetails> = {}) =>
       details({
@@ -1144,6 +1365,8 @@ describe('DayDetailsPanelComponent', () => {
     fixture.componentRef.setInput('day', day(false));
     fixture.detectChanges();
 
+    // The categories are the panel's own, read once for whatever day it comes to show.
+    flushCategories();
     httpMock.expectNone(url);
     expect(textOf(fixture, '.status')).toBe('Ehhez a naphoz nincs tárolt adat.');
   });
@@ -1177,6 +1400,7 @@ describe('DayDetailsPanelComponent', () => {
     fixture.componentRef.setInput('day', day());
     fixture.detectChanges();
 
+    flushCategories();
     httpMock.expectOne(url).flush('boom', { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
 

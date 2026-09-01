@@ -279,6 +279,15 @@
 
       <section class="rows transactions-rows">
         <h3>Tranzakciók</h3>
+        @if (categoriesFailed()) {
+          <p class="status error categories-error">
+            A kategóriák betöltése nem sikerült.
+            <button type="button" class="retry" (click)="loadCategories()">Újrapróbálkozás</button>
+          </p>
+        }
+        @if (filingFailed()) {
+          <p class="status error filing-error">A kategória mentése nem sikerült.</p>
+        }
         @if (detail.transactions.length) {
           <table class="detail-table transactions">
             <thead>
@@ -292,8 +301,32 @@
             <tbody>
               @for (transaction of sortedTransactions(); track transaction.id) {
                 <tr [class.recategorised]="isRecategorised(transaction)">
+                  <!-- The one field in the table that is edited rather than read: what the
+                       import's rules had nothing to say about is filed by hand from here. It is
+                       written as soon as it is picked, there being nothing else on the row to
+                       save alongside it. Until the categories are in, and if they never come, the
+                       cell reads as it always did -- a picker that did not yet hold the category
+                       a row carries would show that row as filed under nothing. -->
                   <td class="category" [title]="transaction.category">
-                    @if (transaction.category?.trim(); as category) {
+                    @if (categories().length) {
+                      <select
+                        #picker
+                        class="category-picker"
+                        [class.unfiled]="!transaction.category"
+                        [disabled]="filing() === transaction.id"
+                        [attr.aria-label]="'Kategória – ' + (transaction.owner || transaction.type)"
+                        (change)="file(transaction, picker)"
+                      >
+                        <option class="uncategorised" value="" [selected]="!transaction.category">
+                          nincs kategória
+                        </option>
+                        @for (name of optionsFor(transaction); track name) {
+                          <option [value]="name" [selected]="name === transaction.category">
+                            {{ name }}
+                          </option>
+                        }
+                      </select>
+                    } @else if (transaction.category?.trim(); as category) {
                       {{ category }}
                     } @else {
                       <span class="uncategorised">nincs kategória</span>

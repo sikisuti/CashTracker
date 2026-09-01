@@ -303,11 +303,13 @@ describe('HomeComponent', () => {
     expect(textOf(fixture, '.review-error')).toContain('nem sikerült');
   });
 
-  /** Selects the first day of the month and answers the panel's request for it. */
+  /** Selects the first day of the month and answers the requests the panel then makes. */
   function openFirstDay(fixture: ComponentFixture<HomeComponent>): void {
     fixture.nativeElement.querySelector('.day-list .day .details').click();
     fixture.detectChanges();
 
+    // The panel reads the categories its transaction pickers offer as soon as it is drawn.
+    httpMock.expectOne('/api/categories').flush([]);
     httpMock.expectOne(`/api/daily-balances/${balanceOn(1).date}`).flush({
       balance: balanceOn(1),
       transactions: [],
@@ -378,6 +380,8 @@ describe('HomeComponent', () => {
 
     fixture.nativeElement.querySelectorAll('.day-list .day .details')[1].click();
     fixture.detectChanges();
+
+    httpMock.expectOne('/api/categories').flush([]);
 
     expect(textOf(fixture, '.day-panel .status')).toBe('Ehhez a naphoz nincs tárolt adat.');
   });
