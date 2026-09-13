@@ -5,6 +5,7 @@ import {
   monthKey,
   monthRangeBounds,
   monthsInRange,
+  nextWeekdayKey,
   toDateKey,
 } from './month.util';
 
@@ -41,6 +42,29 @@ describe('month.util', () => {
       expect(isMonthKey('2026-13')).toBe(false);
       expect(isMonthKey('2026-00')).toBe(false);
       expect(isMonthKey('2026-08-19')).toBe(false);
+    });
+  });
+
+  describe('the next weekday', () => {
+    it('should step to the day after a weekday', () => {
+      // Wednesday 19 Aug 2026, and the Thursday after it.
+      expect(nextWeekdayKey(new Date(2026, 7, 19))).toBe('2026-08-20');
+    });
+
+    it('should step over the weekend from a Friday', () => {
+      expect(nextWeekdayKey(new Date(2026, 7, 21))).toBe('2026-08-24');
+    });
+
+    /** A weekend day is not a weekday, but it is still a day a correction can be standing on. */
+    it('should step to the Monday from either weekend day', () => {
+      expect(nextWeekdayKey(new Date(2026, 7, 22))).toBe('2026-08-24');
+      expect(nextWeekdayKey(new Date(2026, 7, 23))).toBe('2026-08-24');
+    });
+
+    it('should cross the end of a month and of a year', () => {
+      // Monday 31 Aug 2026, and Thursday 31 Dec.
+      expect(nextWeekdayKey(new Date(2026, 7, 31))).toBe('2026-09-01');
+      expect(nextWeekdayKey(new Date(2026, 11, 31))).toBe('2027-01-01');
     });
   });
 

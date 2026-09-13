@@ -435,6 +435,14 @@ its pairings are its own day's transactions, and those do not travel with it, so
 refuses the move as well. The row is picked up by that grip rather than anywhere on the row, which
 holds the pairing listbox and would otherwise fight the gesture for the same press.
 
+The same move is made without the drag by the **»** button among the row's own operations, which
+files the correction under the **next weekday** — the request and the rules are the drag's, so it
+is offered on exactly the rows the grip is. Weekends are stepped over rather than landed on
+(`nextWeekdayKey` in [month.util.ts](frontend/src/app/home/month.util.ts)): a Friday's correction
+goes to the Monday, there being nothing booked in between. What the button cannot know beforehand
+is the day it is aiming at — one the database holds no row for, or one already reviewed, is
+refused, and says so in the panel like any other failed edit to that row.
+
 **Pointer events, never HTML5 drag and drop.** The native kind froze the tab on this page the
 instant a drag began — with one month expanded, no drag image of our own, and every other drag in
 the same browser working — and it froze before an event reached the app, so there was nothing to

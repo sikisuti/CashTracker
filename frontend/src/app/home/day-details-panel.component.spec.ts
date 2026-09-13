@@ -7,6 +7,7 @@ import { CorrectionDragService } from './correction-drag.service';
 import { DayDetails } from './daily-balance.model';
 import { DayDetailsPanelComponent } from './day-details-panel.component';
 import { DayEntry } from './month.model';
+import { toDateKey } from './month.util';
 
 /** Non-breaking space -- what the `hu` locale uses to group thousands. */
 const NBSP = ' ';
@@ -1173,6 +1174,163 @@ describe('DayDetailsPanelComponent', () => {
       fixture.detectChanges();
 
       expect(commentTexts(fixture)).toEqual(['korrekció 3', 'korrekció 4']);
+    });
+  });
+
+  describe('moving a correction to the next weekday', () => {
+    const correction = (id: number, pairedTransactionIds: number[] = []) => ({
+      id,
+      category: 'Élelmiszer',
+      comment: `korrekció ${id}`,
+      amount: -500,
+      onlyMove: false,
+      generated: false,
+      pairedTransactionIds,
+    });
+
+    const openDay = (overrides: Partial<DayDetails> = {}) =>
+      details({
+        balance: {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: false,
+          unpairedSpend: 0,
+        },
+        corrections: [correction(3), correction(4, [7])],
+        ...overrides,
+      });
+
+    /** The same panel on another day, to see which day the button reckons as the next weekday. */
+    const renderOn = (
+      date: Date,
+      response: DayDetails,
+    ): ComponentFixture<DayDetailsPanelComponent> => {
+      const entry: DayEntry = { ...day(), key: toDateKey(date), date };
+      const fixture = TestBed.createComponent(DayDetailsPanelComponent);
+      fixture.componentRef.setInput('day', entry);
+      fixture.detectChanges();
+
+      flushCategories();
+      httpMock.expectOne(`/api/daily-balances/${entry.key}`).flush(response);
+      fixture.detectChanges();
+
+      return fixture;
+    };
+
+    const moveButtons = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('.corrections .move-correction'),
+    ];
+
+    const commentTexts = (fixture: ComponentFixture<DayDetailsPanelComponent>): string[] =>
+      [...fixture.nativeElement.querySelectorAll('.corrections tbody .comment')].map(
+        (row: Element) => row.textContent!.trim(),
+      );
+
+    const moveUrl = (id: number, from = key) => `/api/daily-balances/${from}/corrections/${id}/day`;
+
+    /** The same rule the grip goes by: a pairing is the day's own rows, and those do not travel. */
+    it('should offer the button only on the corrections that claim nothing', () => {
+      const fixture = render(openDay());
+
+      const rows = fixture.nativeElement.querySelectorAll('.corrections tbody tr');
+      expect(rows[0].querySelector('.move-correction')).not.toBeNull();
+      expect(rows[1].querySelector('.move-correction')).toBeNull();
+    });
+
+    it('should offer no button on a reviewed day', () => {
+      const fixture = render(
+        openDay({
+          balance: {
+            date: key,
+            balance: 4818549,
+            balanceSetManually: false,
+            predicted: false,
+            reviewed: true,
+            unpairedSpend: 0,
+          },
+        }),
+      );
+
+      expect(moveButtons(fixture)).toHaveLength(0);
+    });
+
+    it('should stand beside the edit and delete buttons of the row', () => {
+      const fixture = render(openDay());
+
+      const actions = fixture.nativeElement.querySelector('.corrections tbody .row-actions');
+      expect(
+        [...actions.querySelectorAll('button')].map((button: Element) => button.className),
+      ).toEqual(['move-correction', 'edit-correction', 'delete-correction']);
+    });
+
+    it('should label the button in Hungarian, named for the row it moves', () => {
+      const fixture = render(openDay());
+
+      expect(moveButtons(fixture)[0].getAttribute('aria-label')).toBe(
+        'Áthelyezés a következő hétköznapra – korrekció 3',
+      );
+    });
+
+    it('should file the correction under the day after a weekday, without reloading this one', () => {
+      // Wednesday 19 Aug 2026.
+      const fixture = render(openDay());
+
+      moveButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(moveUrl(3));
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ date: '2026-08-20' });
+
+      request.flush(correction(3));
+      fixture.detectChanges();
+
+      httpMock.expectNone(url);
+      expect(commentTexts(fixture)).toEqual(['korrekció 4']);
+    });
+
+    /** Friday 21 Aug 2026: the Monday, the bank having nothing to book in between. */
+    it('should step over the weekend from a Friday', () => {
+      const fixture = renderOn(new Date(2026, 7, 21), openDay());
+
+      moveButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      const request = httpMock.expectOne(moveUrl(3, '2026-08-21'));
+      expect(request.request.body).toEqual({ date: '2026-08-24' });
+
+      request.flush(correction(3));
+      fixture.detectChanges();
+    });
+
+    /** A day with no stored row, or one already reviewed, is refused -- and says so here. */
+    it('should report a failed move in its own Hungarian wording and keep the row', () => {
+      const fixture = render(openDay());
+
+      moveButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock.expectOne(moveUrl(3)).flush('boom', { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(textOf(fixture, '.row-error')).toBe(
+        'A korrekció áthelyezése a következő hétköznapra nem sikerült.',
+      );
+      expect(commentTexts(fixture)).toEqual(['korrekció 3', 'korrekció 4']);
+      expect(moveButtons(fixture)[0].hasAttribute('disabled')).toBe(false);
+    });
+
+    it('should hold the row while the move is in flight', () => {
+      const fixture = render(openDay());
+
+      moveButtons(fixture)[0].click();
+      fixture.detectChanges();
+
+      expect(moveButtons(fixture)[0].hasAttribute('disabled')).toBe(true);
+
+      httpMock.expectOne(moveUrl(3)).flush(correction(3));
     });
   });
 

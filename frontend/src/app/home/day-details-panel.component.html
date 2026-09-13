@@ -69,6 +69,9 @@
               @case ('delete') {
                 A korrekció törlése nem sikerült.
               }
+              @case ('move') {
+                A korrekció áthelyezése a következő hétköznapra nem sikerült.
+              }
             }
           </p>
         }
@@ -243,6 +246,37 @@
                   <td class="row-actions">
                     @if (dayOpen()) {
                       <span class="actions">
+                        <!-- The same move the grip at the head of the row makes, for the day it is
+                             most often made to: the next weekday, weekends stepped over. Offered
+                             on the rows the grip is, being the same move. -->
+                        @if (canMove(correction)) {
+                          <button
+                            type="button"
+                            class="move-correction"
+                            [disabled]="editing() === correction.id"
+                            [attr.aria-label]="
+                              'Áthelyezés a következő hétköznapra – ' + correction.comment
+                            "
+                            title="Áthelyezés a következő hétköznapra"
+                            (click)="moveToNextWeekday(correction)"
+                          >
+                            <!-- Two chevrons pointing the way the row travels: ">>". -->
+                            <svg
+                              class="icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M5 6l6 6-6 6" />
+                              <path d="M13 6l6 6-6 6" />
+                            </svg>
+                          </button>
+                        }
+
                         <!-- The same form the day's summary opens for a new correction, filled
                              with this row: what a correction says is said in one place. -->
                         <button

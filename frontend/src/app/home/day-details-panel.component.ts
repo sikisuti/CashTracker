@@ -20,9 +20,10 @@ import { CorrectionDragService } from './correction-drag.service';
 import { DayCorrection, DayDetails, DayTransaction } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayEntry } from './month.model';
+import { nextWeekdayKey } from './month.util';
 
 /** The edits a single correction row offers, named so a failed one can be reported as itself. */
-type RowEdit = 'pair' | 'unpair' | 'delete';
+type RowEdit = 'pair' | 'unpair' | 'delete' | 'move';
 
 /** How far the pointer has to travel off a grip before the press counts as a drag, in pixels. */
 const MOVE_THRESHOLD = 4;
@@ -449,9 +450,34 @@ export class DayDetailsPanelComponent {
   }
 
   /**
-   * Whether a correction can be dragged onto another day. Only one that claims no transaction can:
-   * a pairing points at this day's transactions, and those stay where they are. A settled day
-   * gives nothing up either, as it takes no other edit.
+   * Files a correction under the next weekday, which is where a movement that did not happen today
+   * is most often due instead -- one press among the row's own operations, for the move that would
+   * otherwise be a drag onto a row a little further down the list. Weekends are stepped over rather than landed on: a
+   * Friday's correction goes to the Monday, the bank having nothing to book in between.
+   *
+   * <p>Offered on exactly the rows the grip is ({@link canMove}), since it is the same move and
+   * the server judges it by the same rules. What it cannot know from here is the target day: a day
+   * the database holds no row for, or one already reviewed, is refused, and that is reported like
+   * any other failed edit to the row rather than guessed at beforehand.
+   */
+  protected moveToNextWeekday(correction: DayCorrection): void {
+    this.edit(
+      this.dailyBalanceService.moveCorrection(
+        this.key(),
+        correction.id,
+        nextWeekdayKey(this.day().date),
+      ),
+      correction.id,
+      'move',
+      () => this.drop(correction.id),
+    );
+  }
+
+  /**
+   * Whether a correction can be filed under another day at all, by either of the two gestures that
+   * do it: the grip it is dragged by and the button that steps it to the next weekday. Only one
+   * that claims no transaction can go: a pairing points at this day's transactions, and those stay
+   * where they are. A settled day gives nothing up either, as it takes no other edit.
    */
   protected canMove(correction: DayCorrection): boolean {
     return this.dayOpen() && !correction.pairedTransactionIds.length;

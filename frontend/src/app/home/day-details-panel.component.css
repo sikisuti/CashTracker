@@ -359,6 +359,7 @@
 /* The row's icon buttons: quiet until pointed at, and coloured then by what pressing one does. */
 .unpair,
 .edit-correction,
+.move-correction,
 .delete-correction,
 .pair-correction {
   display: flex;
@@ -378,8 +379,10 @@
   color: var(--danger);
 }
 
-/* The odd ones out beside them: they open a form, and take nothing away until it is sent. */
+/* The ones beside them that take nothing away: two open a form, which stores nothing until it is
+   sent, and the third only files the row under another day. */
 .edit-correction:hover:not(:disabled),
+.move-correction:hover:not(:disabled),
 .pair-correction:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--accent);
@@ -387,16 +390,18 @@
 
 .unpair:focus-visible,
 .edit-correction:focus-visible,
+.move-correction:focus-visible,
 .delete-correction:focus-visible,
 .pair-correction:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-/* Both buttons of a row are held while any edit to it is in flight, this one included: the form
-   it opens would be filled from a row that is about to be answered for. */
+/* Every button of a row is held while any edit to it is in flight, the ones that only open a form
+   included: that form would be filled from a row that is about to be answered for. */
 .unpair:disabled,
 .edit-correction:disabled,
+.move-correction:disabled,
 .delete-correction:disabled {
   cursor: progress;
   opacity: 0.5;
@@ -404,17 +409,19 @@
 
 .unpair .icon,
 .edit-correction .icon,
+.move-correction .icon,
 .delete-correction .icon,
 .pair-correction .icon {
   width: 0.875rem;
   height: 0.875rem;
 }
 
-/* A column of its own at the end of the row, only as wide as the two icons in it. Fixed layout
+/* A column of its own at the end of the row, only as wide as the three icons in it. Fixed layout
    means this width is set here rather than by the buttons, so the cell is the same on every row
-   -- including the ones that hold none, on a day whose corrections are settled. */
+   -- including the ones that hold fewer, a paired correction offering no move, and the ones that
+   hold none, on a day whose corrections are settled. */
 .corrections .row-actions {
-  width: 3.25rem;
+  width: 4.25rem;
   padding-left: 0;
 }
 

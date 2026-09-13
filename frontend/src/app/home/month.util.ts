@@ -8,6 +8,28 @@ export function toDateKey(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Saturday or Sunday: the days the list shades, and the days a move forward steps over. */
+function isWeekend(date: Date): boolean {
+  const weekday = date.getDay();
+  return weekday === 0 || weekday === 6;
+}
+
+/**
+ * Key of the first weekday strictly after `date` -- Monday to Friday, so a Friday steps to the
+ * Monday rather than onto a Saturday. The step is made a day at a time through the local calendar
+ * rather than by adding a fixed number of days, which is also what keeps it right across a month
+ * or a year end.
+ */
+export function nextWeekdayKey(date: Date): string {
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+
+  while (isWeekend(next)) {
+    next.setDate(next.getDate() + 1);
+  }
+
+  return toDateKey(next);
+}
+
 /** First day of the month `offset` months away from `anchor`. */
 function startOfMonth(anchor: Date, offset: number): Date {
   return new Date(anchor.getFullYear(), anchor.getMonth() + offset, 1);
@@ -68,11 +90,10 @@ function buildDays(
   return Array.from({ length: dayCount }, (_, index) => {
     const date = new Date(year, month, index + 1);
     const key = toDateKey(date);
-    const weekday = date.getDay();
     return {
       key,
       date,
-      weekend: weekday === 0 || weekday === 6,
+      weekend: isWeekend(date),
       balance: balances.get(key) ?? null,
     };
   });
