@@ -142,12 +142,14 @@ class TransactionExcelParser {
 
     private static ImportedRow map(Row row) {
         return new ImportedRow(
-                // The one optional field: a card purchase has no counterparty account number. The
-                // column is NOT NULL in the schema, so "not given" is stored as the empty string.
+                // Optional, both of them: a card purchase has no counterparty account number, and
+                // plenty of rows carry no comment at all. Both columns are NOT NULL in the schema,
+                // so "not given" is stored as the empty string -- and an empty comment simply files
+                // nothing, leaving the counterparty's name to decide the row's category.
                 textOrElse(row, COUNTERPARTY_ACCOUNT_NUMBER, ""),
                 required(row, COUNTERPARTY_NAME),
                 required(row, TYPE),
-                required(row, COMMENT),
+                textOrElse(row, COMMENT, ""),
                 dateTime(row, TRANSACTION_DATETIME),
                 dateTime(row, BOOKING_DATE).toLocalDate(),
                 amount(row),

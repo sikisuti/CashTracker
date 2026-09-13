@@ -42,6 +42,9 @@ class TransactionExcelParserTest {
             OUR_ACCOUNT, "", "SARKI PÉKSÉG", "VÁSÁRLÁS KÁRTYÁVAL", "6207387929 SARKI PÉKSÉG",
             "Bevásárlás", "2026082508400019522", "2026-08-25 08:40:27", "2026-08-27", "-2363", "HUF");
 
+    /** 0-based column of "Közlemény", which plenty of rows leave empty. */
+    private static final int COMMENT = 4;
+
     /** 0-based column of "Banki azonosító", which the duplicate check keys on. */
     private static final int BANK_ID = 6;
 
@@ -79,6 +82,13 @@ class TransactionExcelParserTest {
     void storesAMissingCounterpartyAccountNumberAsEmptyRatherThanRejectingTheRow() {
         assertThat(parse(List.of(BOOKED))).singleElement()
                 .extracting(ImportedRow::accountNumber)
+                .isEqualTo("");
+    }
+
+    @Test
+    void storesAMissingCommentAsEmptyRatherThanRejectingTheRow() {
+        assertThat(parse(List.of(replace(BOOKED, COMMENT, "")))).singleElement()
+                .extracting(ImportedRow::comment)
                 .isEqualTo("");
     }
 
