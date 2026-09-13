@@ -26,6 +26,13 @@ export class SidebarComponent {
       label: 'Kezdőlap',
       iconPath: 'M3 9.6 12 3l9 6.6V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.6Z',
     },
+    {
+      route: '/chart',
+      label: 'Egyenleggörbe',
+      // A closed silhouette rather than the bare rising line the projection button at the foot of
+      // the rail already wears: the two would otherwise be one icon in two places.
+      iconPath: 'M3 16.5 9 10l3.5 3.5L21 5v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5Z',
+    },
   ];
 
   private readonly importService = inject(TransactionImportService);

@@ -19,6 +19,8 @@ export const FORMATS = {
   date: 'yyyy MMM dd',
   /** Month heading, e.g. "2026 augusztus". */
   month: 'yyyy MMMM',
+  /** Month on a chart axis, where a heading's worth of month name would not fit: "2026 aug.". */
+  monthShort: 'yyyy MMM',
   currency: 'HUF',
   /** Amounts are whole forints -- never show a fraction. */
   currencyDigits: '1.0-0',

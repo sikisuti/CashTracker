@@ -62,15 +62,25 @@ describe('SidebarComponent', () => {
     expect(rail.lastElementChild.classList.contains('rail-footer')).toBe(true);
   });
 
-  it('should put the search button directly under the home link', () => {
+  it('should put the search button under the pages, not among them', () => {
     const fixture = render();
     const nav: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.sidebar ul li'));
 
-    // Second in the navigation list, right below the one link there is: a figure wants explaining,
-    // and searching for it is the next thing one does.
-    expect(nav).toHaveLength(2);
+    // The places to go first, then the question one asks over whichever of them is on screen: a
+    // figure wants explaining, and searching for it is the next thing one does.
+    expect(nav).toHaveLength(3);
     expect(nav[0].querySelector('a')!.getAttribute('aria-label')).toBe('Kezdőlap');
-    expect(nav[1].querySelector('.search')!.getAttribute('aria-label')).toBe('Keresés');
+    expect(nav[1].querySelector('a')!.getAttribute('aria-label')).toBe('Egyenleggörbe');
+    expect(nav[2].querySelector('.search')!.getAttribute('aria-label')).toBe('Keresés');
+  });
+
+  it('should link the balance curve to its own page', () => {
+    const fixture = render();
+    const link: HTMLAnchorElement = fixture.nativeElement.querySelector(
+      '.sidebar a[aria-label="Egyenleggörbe"]',
+    );
+
+    expect(link.getAttribute('href')).toBe('/chart');
   });
 
   it('should open the search dialog, and only once it is asked for', () => {

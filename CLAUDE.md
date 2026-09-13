@@ -463,6 +463,41 @@ run change detection over the whole month list on every pointer move. The label 
 pointer is placed by writing to the element rather than through a signal, for the same reason, and
 is hidden until that first placement rather than flashing at the corner of the screen.
 
+**The balance curve** is the second page in the rail (`/chart`, `chart/balance-chart.component`),
+under the home link and above the search button: the rail lists the places to go first and the
+question one asks over whichever of them is on screen after them. It draws the stored daily
+balances from a year back to a year ahead, over one `GET /api/daily-balances`, and that span is
+fixed rather than picked — the view asks one question, where the balance has been and where it is
+going, and the month list is where a chosen span is read. Like the month list it reloads through
+`DataRefreshService`, a projection run being a rewrite of a year of exactly these balances.
+
+The geometry is a pure function of the stored days and one measured box
+([balance-chart.util.ts](frontend/src/app/chart/balance-chart.util.ts)), as the day panel's
+connector is, so it is unit-tested without a browser; the component only measures, through a
+`ResizeObserver`, and the SVG is drawn at whatever size that gives rather than scaled into a
+`viewBox`, which would stretch the labels and the strokes with the plot.
+
+What the drawing says, and why:
+
+- **A stroke covers consecutive days of one kind and nothing else.** A gap in the record ends a
+  run — drawing across it would invent the balances it spans — and so does the change from settled
+  to predicted, which is what gives the projected days their own dashed, lighter stroke. The two
+  meet on the settled run's last point, so the change reads as a change of stroke and not as a
+  missing day. A day standing alone between two gaps is a line to itself, which under a round cap
+  is a dot.
+- **The value axis is fitted to the data, not started at zero**, with every gridline labelled and
+  the zero rule drawn whenever the band reaches it. A balance sits in a band a long way from zero,
+  and a zero-based axis would flatten a year's movement into a straight line. It is also why
+  nothing is filled in under the curve: the area between the line and a floor that is not zero
+  measures nothing.
+- **Month labels are dropped a whole stride at a time**, and only at a stride that divides twelve
+  (1, 2, 3, 4, 6, 12, then whole years) — which is what keeps the same months named each year, and
+  January always among them, however narrow the window.
+- **A crosshair snapping to the nearest day** carries the readout, which follows it across the plot
+  but keeps to the top (or the foot, when the curve is what the top holds) rather than riding the
+  point and covering the line it is reading. The same reading is on the arrow keys, announced in a
+  live region under the chart: the figures are not held behind a pointer.
+
 Standalone Angular components (no NgModules), calling `/api/*` through injected
 `HttpClient` services (`inject()`-style DI, e.g.
 [transaction.service.ts](frontend/src/app/transactions/transaction.service.ts)). `ng serve` proxies

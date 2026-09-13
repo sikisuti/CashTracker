@@ -1,0 +1,172 @@
+<header class="page-header">
+  <div class="page-title">
+    <h1>Egyenleggörbe</h1>
+    <p>{{ range.from | date: formats.date }} – {{ range.to | date: formats.date }}</p>
+  </div>
+
+  <!-- Only the kinds the range actually holds: a database with nothing projected yet has no
+       predicted stroke to explain, and naming one would send the reader looking for it. -->
+  <ul class="legend">
+    @if (hasSettled()) {
+      <li>
+        <svg class="key" viewBox="0 0 24 8" aria-hidden="true"><path d="M1 4h22" /></svg>
+        Könyvelt egyenleg
+      </li>
+    }
+    @if (hasPredicted()) {
+      <li>
+        <svg class="key predicted" viewBox="0 0 24 8" aria-hidden="true">
+          <path d="M1 4h22" />
+        </svg>
+        Előrejelzett egyenleg
+      </li>
+    }
+  </ul>
+</header>
+
+@if (loading()) {
+  <p class="status">Napi egyenlegek betöltése…</p>
+} @else if (loadFailed()) {
+  <p class="status error">
+    A napi egyenlegek betöltése nem sikerült.
+    <button type="button" class="retry" (click)="load()">Újrapróbálkozás</button>
+  </p>
+}
+
+<!-- Focusable, so the figures are not held behind a pointer: the arrows read the curve a day at a
+     time and every reading is announced under it. -->
+<div
+  class="plot-box"
+  #plotBox
+  tabindex="0"
+  [attr.aria-label]="summary() + ' Nyilakkal napról napra olvasható.'"
+  (pointermove)="readAt($event)"
+  (pointerleave)="clearReading()"
+  (blur)="clearReading()"
+  (keydown)="step($event)"
+>
+  @if (chart(); as chart) {
+    <svg [attr.width]="chart.width" [attr.height]="chart.height" aria-hidden="true">
+      <!-- Hairlines, one step off the surface: they carry the figures the curve is read against
+           and nothing else, so they stay behind it. -->
+      <g class="grid">
+        @for (tick of chart.valueTicks; track tick.value) {
+          <line
+            [attr.x1]="chart.plot.left"
+            [attr.y1]="tick.y"
+            [attr.x2]="chart.plot.left + chart.plot.width"
+            [attr.y2]="tick.y"
+          />
+        }
+        @for (tick of chart.monthTicks; track tick.x) {
+          @if (tick.labelled) {
+            <line
+              [attr.x1]="tick.x"
+              [attr.y1]="chart.plot.top"
+              [attr.x2]="tick.x"
+              [attr.y2]="chart.plot.top + chart.plot.height"
+            />
+          }
+        }
+      </g>
+
+      <!-- Drawn only when the band reaches it, so where the floor lies is never left to be guessed
+           at from an axis that starts wherever the data does. -->
+      @if (chart.zeroY !== null) {
+        <line
+          class="zero"
+          [attr.x1]="chart.plot.left"
+          [attr.y1]="chart.zeroY"
+          [attr.x2]="chart.plot.left + chart.plot.width"
+          [attr.y2]="chart.zeroY"
+        />
+      }
+
+      <!-- Where the record stops and the projection starts. -->
+      @if (chart.todayX !== null) {
+        <line
+          class="today"
+          [attr.x1]="chart.todayX"
+          [attr.y1]="chart.plot.top"
+          [attr.x2]="chart.todayX"
+          [attr.y2]="chart.plot.top + chart.plot.height"
+        />
+        <text class="today-label" [attr.x]="chart.todayX" [attr.y]="chart.plot.top - 6">Ma</text>
+      }
+
+      @for (line of chart.lines; track $index) {
+        <path class="curve" [class.predicted]="line.predicted" [attr.d]="line.path" />
+      }
+
+      @if (hovered(); as point) {
+        <line
+          class="crosshair"
+          [attr.x1]="point.x"
+          [attr.y1]="chart.plot.top"
+          [attr.x2]="point.x"
+          [attr.y2]="chart.plot.top + chart.plot.height"
+        />
+        <circle
+          class="marker"
+          [class.predicted]="point.predicted"
+          [attr.cx]="point.x"
+          [attr.cy]="point.y"
+          r="4"
+        />
+      }
+
+      <g class="axis">
+        @for (tick of chart.valueTicks; track tick.value) {
+          <text [attr.x]="chart.plot.left - 10" [attr.y]="tick.y + 4" text-anchor="end">
+            {{ tick.value | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+          </text>
+        }
+        @for (tick of chart.monthTicks; track tick.x) {
+          @if (tick.labelled) {
+            <text
+              [attr.x]="tick.x"
+              [attr.y]="chart.plot.top + chart.plot.height + 18"
+              [attr.text-anchor]="labelAnchor(tick.x)"
+            >
+              {{ tick.date | date: formats.monthShort }}
+            </text>
+          }
+        }
+      </g>
+    </svg>
+
+    <!-- Follows the crosshair across the plot, held clear of both ends and moved to the foot when
+         the curve is high, so it never covers the line it is reading. -->
+    @if (hovered(); as point) {
+      <div
+        class="readout"
+        [class.low]="readoutAtBottom()"
+        [style.left.px]="readoutX()"
+        [style.top.px]="
+          readoutAtBottom() ? chart.plot.top + chart.plot.height - 52 : chart.plot.top
+        "
+      >
+        <strong>{{
+          point.balance | currency: formats.currency : 'symbol' : formats.currencyDigits
+        }}</strong>
+        <span>{{ point.date | date: formats.date }}</span>
+        @if (point.predicted) {
+          <span class="tag">előrejelzett</span>
+        }
+      </div>
+    }
+  } @else if (!loading() && !loadFailed()) {
+    <p class="empty">Ebben az időszakban nincs megjeleníthető napi egyenleg.</p>
+  }
+</div>
+
+<!-- The reading in words, for anyone stepping the curve without seeing it. -->
+<p class="visually-hidden" aria-live="polite">
+  @if (hovered(); as point) {
+    {{ point.date | date: formats.date }}:
+    {{ point.balance | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+    @if (point.predicted) {
+      , előrejelzett
+    }
+  }
+</p>
