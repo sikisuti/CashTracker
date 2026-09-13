@@ -1,7 +1,13 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { CorrectionFields, DailyBalance, DayCorrection, DayDetails } from './daily-balance.model';
+import {
+  CorrectionFields,
+  DailyBalance,
+  DayCorrection,
+  DayDetails,
+  UpcomingCorrection,
+} from './daily-balance.model';
 
 @Injectable({ providedIn: 'root' })
 export class DailyBalanceService {
@@ -71,6 +77,36 @@ export class DailyBalanceService {
     return this.http.put<DayCorrection>(`${this.baseUrl}/${date}/corrections/${correctionId}/day`, {
       date: targetDate,
     });
+  }
+
+  /**
+   * The corrections filed under a category on the days after `date`, oldest first -- what the
+   * correction form offers when it was opened against one of that day's transactions. An unfiled
+   * transaction has no category to ask about, so the caller sends nothing and the server answers
+   * with an empty list rather than being asked at all.
+   */
+  getUpcomingCorrections(date: string, category: string): Observable<UpcomingCorrection[]> {
+    return this.http.get<UpcomingCorrection[]>(`${this.baseUrl}/${date}/corrections/upcoming`, {
+      params: new HttpParams().set('category', category),
+    });
+  }
+
+  /**
+   * Brings a correction standing on a later day onto one transaction: it is filed under that
+   * transaction's day, claims it, and comes to be worth what it claims. `date` is the day the
+   * correction is being brought from, as every other edit addressed at one names the day it sits
+   * on. One request rather than a move and then a pairing, so a failure cannot leave the
+   * correction standing on a day nobody chose for it.
+   */
+  claimTransaction(
+    date: string,
+    correctionId: number,
+    transactionId: number,
+  ): Observable<DayCorrection> {
+    return this.http.put<DayCorrection>(
+      `${this.baseUrl}/${date}/corrections/${correctionId}/claimed-transaction`,
+      { transactionId },
+    );
   }
 
   /** Removes a correction from a day, pairings and all. Nothing comes back but the 204. */

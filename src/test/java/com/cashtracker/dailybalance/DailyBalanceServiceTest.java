@@ -13,6 +13,7 @@ import com.cashtracker.category.CategoryRepository;
 import com.cashtracker.correction.Correction;
 import com.cashtracker.correction.CorrectionDto;
 import com.cashtracker.correction.CorrectionRepository;
+import com.cashtracker.correction.UpcomingCorrectionDto;
 import com.cashtracker.transaction.Transaction;
 import com.cashtracker.transaction.TransactionRepository;
 
@@ -726,5 +727,118 @@ class DailyBalanceServiceTest {
 
         assertThat(service.moveCorrection(DATE, 3L, TARGET)).isEmpty();
         verify(correctionRepository, never()).save(any());
+    }
+
+    /**
+     * Brings a correction standing further on back onto the transaction it turns out to have been.
+     * The day in the call is the correction's own -- the day it is being taken from -- and the day
+     * it lands on is wherever the transaction sits, which is the earlier one here.
+     */
+    @Test
+    void bringsACorrectionForwardOntoTheTransactionsOwnDay() {
+        DailyBalance later = storedDay(false);
+        DailyBalance today = otherDay();
+        Transaction transaction = transactionOf(today, 7L, -22000);
+        Correction correction = correctionOf(later);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(later));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transaction));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.claimTransaction(DATE, 3L, 7L)).isPresent();
+        assertThat(correction.getDailyBalance()).isSameAs(today);
+        assertThat(correction.getPairedTransactions()).containsExactly(transaction);
+    }
+
+    /** The projection's figure was an estimate of this transaction; the transaction is what happened. */
+    @Test
+    void takesTheTransactionsAmountWhenBringingACorrectionForward() {
+        DailyBalance later = storedDay(false);
+        DailyBalance today = otherDay();
+        Correction correction = correctionOf(later);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(later));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(today, 7L, -22000)));
+        when(correctionRepository.save(correction)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(service.claimTransaction(DATE, 3L, 7L)).get()
+                .satisfies(stored -> assertThat(stored.amount()).isEqualTo(-22000));
+        assertThat(correction.getAmount()).isEqualTo(-22000);
+    }
+
+    /** Same rule as a drag: what it claims are its own day's rows, and they do not travel with it. */
+    @Test
+    void refusesToBringForwardACorrectionThatAlreadyReCategorisesTransactions() {
+        DailyBalance later = storedDay(false);
+        Correction correction = correctionOf(later, transactionOf(later, 9L));
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(later));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.claimTransaction(DATE, 3L, 7L));
+        assertThat(correction.getDailyBalance()).isSameAs(later);
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void refusesToBringACorrectionOntoAReviewedDay() {
+        DailyBalance later = storedDay(false);
+        DailyBalance settled = new DailyBalance(DATE.minusDays(1), 100, false, false, true);
+        Correction correction = correctionOf(later);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(later));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correction));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(transactionOf(settled, 7L)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.claimTransaction(DATE, 3L, 7L));
+        assertThat(correction.getDailyBalance()).isSameAs(later);
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** The correction is there and the transaction is not: the request is wrong, not the row missing. */
+    @Test
+    void refusesToBringACorrectionOntoATransactionThatIsNotThere() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(storedDay(false))));
+        when(transactionRepository.findById(7L)).thenReturn(Optional.empty());
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.claimTransaction(DATE, 3L, 7L));
+        verify(correctionRepository, never()).save(any());
+    }
+
+    @Test
+    void bringsNothingForwardWhenTheCorrectionBelongsToAnotherDay() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(otherDay())));
+
+        assertThat(service.claimTransaction(DATE, 3L, 7L)).isEmpty();
+        verify(correctionRepository, never()).save(any());
+    }
+
+    /** The day itself is left out: its own corrections are paired from the panel, not brought to it. */
+    @Test
+    void asksForTheCorrectionsOfTheDaysAfterThisOne() {
+        when(correctionRepository.findUnclaimedFrom(any(), any())).thenReturn(List.of());
+
+        service.findUpcomingCorrections(DATE, "Elelmiszer");
+
+        verify(correctionRepository).findUnclaimedFrom("Elelmiszer", DATE.plusDays(1));
+    }
+
+    @Test
+    void namesTheDayEachUpcomingCorrectionWouldBeBroughtFrom() {
+        DailyBalance later = new DailyBalance(DATE.plusDays(13), 5000, false, true, false);
+        when(correctionRepository.findUnclaimedFrom("Elelmiszer", DATE.plusDays(1)))
+                .thenReturn(List.of(correctionOf(later)));
+
+        assertThat(service.findUpcomingCorrections(DATE, "Elelmiszer")).containsExactly(
+                new UpcomingCorrectionDto(null, DATE.plusDays(13), "Elelmiszer", "keszpenz", -500));
+    }
+
+    /** An unfiled transaction matches no category, so there is no question to put to the database. */
+    @Test
+    void asksForNothingWhenTheTransactionIsFiledUnderNothing() {
+        assertThat(service.findUpcomingCorrections(DATE, null)).isEmpty();
+        assertThat(service.findUpcomingCorrections(DATE, "  ")).isEmpty();
+
+        verify(correctionRepository, never()).findUnclaimedFrom(any(), any());
     }
 }

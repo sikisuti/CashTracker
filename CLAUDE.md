@@ -400,6 +400,30 @@ meant them stored. The button is offered on every row of an open day, one a corr
 claims included -- a transaction may be split across several -- and on none of a reviewed day's,
 which takes no correction at all.
 
+**That same form offers the corrections already standing further on**, and only that opening of it
+does (`GET …/{date}/corrections/upcoming?category=…`): the list answers "was this transaction the
+movement the projection already expected?", which is a question nothing but a transaction can
+raise, so the day summary's own form shows none. What it lists are the corrections filed under the
+**transaction's** category -- not the category left standing in the picker above -- on the days
+**after** this one, oldest first. The day itself is left out: its own corrections are paired from
+the panel, where they are already on screen. So are the rows a bring-forward could only fail on --
+one already claiming transactions (those are its day's rows, and they do not travel with it) and
+anything on a reviewed day -- so nothing is offered that the server would refuse. A transaction
+filed under nothing matches no category and asks for nothing.
+
+A **double click** on a row brings that correction back (`PUT …/{date}/corrections/{id}/claimed-transaction`,
+addressed at the day it is being taken from, as every edit to a correction is): it is filed under
+the transaction's day, claims the transaction, and comes to be worth what the transaction is worth
+-- the projection's figure was an estimate of this movement and the transaction is what actually
+happened. A single click does nothing, the row moving money the moment it is touched being a hard
+thing to have touched by accident.
+
+One request rather than a move and then a pairing, because half of it stored is a correction
+standing on a day nobody chose it for. It is also the one gesture in the panel that writes nothing
+the form holds: the correction being moved already says what it is for, so the stored row goes
+straight back to the panel's list and the form closes with it. A refused one leaves the form as it
+stands, a comment away from being written out by hand instead.
+
 The panel is reused as the selection moves, so it loads through an effect rather than
 `ngOnInit`, and that effect deliberately keys on the day's *key*: the `DayEntry` objects are
 rebuilt whenever any balance changes, and ticking a review checkbox must not re-request the open

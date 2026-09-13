@@ -49,6 +49,24 @@ export interface DayCorrection {
 }
 
 /**
+ * One correction standing on a day ahead, as `GET /api/daily-balances/{date}/corrections/upcoming`
+ * lists them: the movements already expected further on under one category, any of which the
+ * transaction on screen may turn out to have been.
+ *
+ * <p>Its own day is the field a {@link DayCorrection} has no room for and this one is read by --
+ * the panel's corrections are the panel's day's, while the whole point of these is that they are
+ * somewhere else.
+ */
+export interface UpcomingCorrection {
+  id: number;
+  /** ISO `YYYY-MM-DD` of the day the correction is filed under, which it would be brought from. */
+  date: string;
+  category: string;
+  comment: string;
+  amount: number;
+}
+
+/**
  * The fields a correction is written with, whether it is being added to a day or rewritten in
  * place. The category is named rather than numbered, as it is on the way back; the id is the
  * server's to decide.

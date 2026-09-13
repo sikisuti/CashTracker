@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.cashtracker.correction.CorrectionDto;
+import com.cashtracker.correction.UpcomingCorrectionDto;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -106,6 +107,25 @@ public class DailyBalanceController {
     }
 
     /**
+     * The corrections filed under {@code category} on the days after this one, oldest first --
+     * what the day panel's correction form lists when it was opened against one of this day's
+     * transactions, so a movement already expected further on can be brought back to the
+     * transaction it turns out to have been. Always a list, never a 404: the day in the path says
+     * where to count from rather than naming a row, and a day with nothing ahead of it under that
+     * category has an empty answer rather than a missing one.
+     *
+     * <p>A missing or blank category is an empty list for the same reason the search's is -- the
+     * form sends whatever the transaction is filed under, and a transaction filed under nothing
+     * matches nothing.
+     */
+    @GetMapping("/{date}/corrections/upcoming")
+    public List<UpcomingCorrectionDto> getUpcomingCorrections(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) String category) {
+        return service.findUpcomingCorrections(date, category);
+    }
+
+    /**
      * Removes a correction from a day together with every pairing it holds; 404 if the day or the
      * correction is not there, 400 if the day is already reviewed. Nothing comes back: the row is
      * gone, and the panel drops it from the list it is already holding.
@@ -179,6 +199,30 @@ public class DailyBalanceController {
         }
 
         return ResponseEntity.of(service.moveCorrection(date, correctionId, request.date()));
+    }
+
+    /**
+     * Brings a correction standing on a later day onto one transaction: it moves to that
+     * transaction's day, claims it, and comes to be worth what it claims. 404 if the day or the
+     * correction is not there, 400 if there is no such transaction, if either day is already
+     * reviewed, or if the correction already re-categorises transactions -- those are its own
+     * day's rows, and they do not travel with it.
+     *
+     * <p>A PUT under the correction, as the move and the pairing it is made of both are, and
+     * one request rather than those two in turn: a correction moved but not yet paired is
+     * standing on a day nobody chose it for, which is not a state a failed second request should
+     * be able to leave behind.
+     */
+    @PutMapping("/{date}/corrections/{correctionId}/claimed-transaction")
+    public ResponseEntity<CorrectionDto> claimTransaction(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable long correctionId,
+            @RequestBody ClaimTransactionRequest request) {
+        if (request.transactionId() == null) {
+            throw new IllegalArgumentException("'transactionId' is required");
+        }
+
+        return ResponseEntity.of(service.claimTransaction(date, correctionId, request.transactionId()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

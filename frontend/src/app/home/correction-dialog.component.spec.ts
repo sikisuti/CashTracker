@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LOCALE_PROVIDERS } from '../locale';
-import { DayCorrection, DayTransaction } from './daily-balance.model';
+import { DayCorrection, DayTransaction, UpcomingCorrection } from './daily-balance.model';
 import { DayEntry } from './month.model';
 import { CorrectionDialogComponent } from './correction-dialog.component';
 
@@ -74,6 +74,7 @@ describe('CorrectionDialogComponent', () => {
       { id: 2, name: 'Lakás' },
     ],
     pairWith: DayTransaction | null = null,
+    upcoming: UpcomingCorrection[] = [],
   ): ComponentFixture<CorrectionDialogComponent> {
     const fixture = TestBed.createComponent(CorrectionDialogComponent);
     fixture.componentRef.setInput('day', day);
@@ -82,10 +83,21 @@ describe('CorrectionDialogComponent', () => {
     fixture.detectChanges();
 
     httpMock.expectOne(categoriesUrl).flush(categories);
+    // Only a form opened against a filed transaction asks what stands on the days ahead.
+    if (pairWith?.category) {
+      upcomingRequest(pairWith.category).flush(upcoming);
+    }
     fixture.detectChanges();
 
     return fixture;
   }
+
+  /** The one request for the corrections standing on the days after this one, under a category. */
+  const upcomingRequest = (category: string) =>
+    httpMock.expectOne(
+      (request) =>
+        request.url === `${correctionsUrl}/upcoming` && request.params.get('category') === category,
+    );
 
   const el = <T extends HTMLElement>(
     fixture: ComponentFixture<CorrectionDialogComponent>,
@@ -461,6 +473,166 @@ describe('CorrectionDialogComponent', () => {
         'A korrekció mentése nem sikerült.',
       );
       expect(el<HTMLInputElement>(fixture, '.comment').value).toBe('bankkártya');
+    });
+  });
+
+  describe('bringing a correction forward onto the transaction', () => {
+    const later: UpcomingCorrection[] = [
+      {
+        id: 21,
+        date: '2026-09-01',
+        category: 'Élelmiszer',
+        comment: 'nagybevásárlás',
+        amount: -22000,
+      },
+      { id: 22, date: '2026-09-08', category: 'Élelmiszer', comment: 'piac', amount: -8000 },
+    ];
+
+    const withLater = (upcoming = later, claimed: DayTransaction = transaction) =>
+      render(
+        null,
+        [
+          { id: 1, name: 'Élelmiszer' },
+          { id: 2, name: 'Lakás' },
+        ],
+        claimed,
+        upcoming,
+      );
+
+    const rows = (fixture: ComponentFixture<CorrectionDialogComponent>) =>
+      [...fixture.nativeElement.querySelectorAll('.upcoming-row')] as HTMLButtonElement[];
+
+    /** "Was this transaction the movement already expected?" -- nothing but a transaction asks it. */
+    it('should offer no list at all when the form was not opened against a transaction', () => {
+      const fixture = render();
+
+      expect(el(fixture, '.upcoming')).toBeNull();
+    });
+
+    /** The three things a row is picked by: when it falls due, what it says, what it is worth. */
+    it('should list what stands ahead under the transaction own category', () => {
+      const fixture = withLater();
+      const cell = (row: HTMLElement, selector: string) =>
+        row.querySelector(selector)!.textContent!.trim();
+
+      expect(
+        rows(fixture).map((row) => [
+          cell(row, '.upcoming-date'),
+          cell(row, '.upcoming-comment'),
+          cell(row, '.upcoming-amount'),
+        ]),
+      ).toEqual([
+        ['2026 szept. 01', 'nagybevásárlás', `-22${NBSP}000${NBSP}Ft`],
+        ['2026 szept. 08', 'piac', `-8${NBSP}000${NBSP}Ft`],
+      ]);
+    });
+
+    /** An unfiled row matches no category, so there is no question to put to the server. */
+    it('should ask for nothing when the transaction is filed under nothing', () => {
+      const fixture = render(null, [{ id: 1, name: 'Élelmiszer' }], {
+        ...transaction,
+        category: null,
+      });
+
+      expect(el(fixture, '.upcoming')).not.toBeNull();
+      expect(el(fixture, '.upcoming-status').textContent!.trim()).toBe(
+        'Nincs későbbi korrekció ebben a kategóriában.',
+      );
+    });
+
+    it('should say so rather than showing an empty box when nothing stands ahead', () => {
+      const fixture = withLater([]);
+
+      expect(rows(fixture)).toHaveLength(0);
+      expect(el(fixture, '.upcoming-status').textContent!.trim()).toBe(
+        'Nincs későbbi korrekció ebben a kategóriában.',
+      );
+    });
+
+    /** A single click only moves along the list: this one moves money, so it takes two. */
+    it('should write nothing on a single click', () => {
+      const fixture = withLater();
+
+      rows(fixture)[0].click();
+      fixture.detectChanges();
+
+      httpMock.expectNone(() => true);
+    });
+
+    it('should file the double-clicked correction under this day, claiming the transaction', () => {
+      const fixture = withLater();
+      const saved = vi.fn();
+      fixture.componentInstance.saved.subscribe(saved);
+
+      rows(fixture)[1].dispatchEvent(new MouseEvent('dblclick'));
+      fixture.detectChanges();
+
+      // Addressed at the day the correction is being taken from, as every other edit to one is.
+      const request = httpMock.expectOne(
+        '/api/daily-balances/2026-09-08/corrections/22/claimed-transaction',
+      );
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ transactionId: 7 });
+
+      // The stored row is the whole answer: it is worth what it claims, and it is on this day now.
+      const claimed: DayCorrection = {
+        id: 22,
+        category: 'Élelmiszer',
+        comment: 'piac',
+        amount: -3200,
+        onlyMove: false,
+        generated: true,
+        pairedTransactionIds: [7],
+      };
+      request.flush(claimed);
+      fixture.detectChanges();
+
+      expect(saved).toHaveBeenCalledWith(claimed);
+    });
+
+    /** Nothing was written, so the form is still there to be filled in by hand instead. */
+    it('should report a failed bring-forward and leave the list standing', () => {
+      const fixture = withLater();
+      const saved = vi.fn();
+      fixture.componentInstance.saved.subscribe(saved);
+
+      rows(fixture)[0].dispatchEvent(new MouseEvent('dblclick'));
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne('/api/daily-balances/2026-09-01/corrections/21/claimed-transaction')
+        .flush('nem', { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(saved).not.toHaveBeenCalled();
+      expect(el(fixture, '.upcoming .error').textContent).toContain('áthozása nem sikerült');
+      expect(rows(fixture)).toHaveLength(2);
+      // The fields are as the transaction left them: a comment away from being sent by hand.
+      expect(el<HTMLSelectElement>(fixture, '.category').value).toBe('Élelmiszer');
+      expect(el<HTMLInputElement>(fixture, '.amount').value).toBe('-3200');
+    });
+
+    it('should offer a retry when the list itself cannot be loaded', () => {
+      const fixture = TestBed.createComponent(CorrectionDialogComponent);
+      fixture.componentRef.setInput('day', day);
+      fixture.componentRef.setInput('correction', null);
+      fixture.componentRef.setInput('pairWith', transaction);
+      fixture.detectChanges();
+
+      httpMock.expectOne(categoriesUrl).flush([{ id: 1, name: 'Élelmiszer' }]);
+      upcomingRequest('Élelmiszer').flush('hiba', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(el(fixture, '.upcoming .error').textContent).toContain('betöltése nem sikerült');
+
+      el<HTMLButtonElement>(fixture, '.upcoming .retry').click();
+      fixture.detectChanges();
+
+      upcomingRequest('Élelmiszer').flush(later);
+      fixture.detectChanges();
+
+      expect(rows(fixture)).toHaveLength(2);
+      expect(el(fixture, '.upcoming .error')).toBeNull();
     });
   });
 });

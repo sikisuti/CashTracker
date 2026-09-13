@@ -1526,12 +1526,20 @@ describe('DayDetailsPanelComponent', () => {
     const pairButton = (fixture: ComponentFixture<DayDetailsPanelComponent>): HTMLElement | null =>
       fixture.nativeElement.querySelector('.transactions .pair-correction');
 
-    /** Presses the row's button and answers the categories the form loads with. */
+    /**
+     * Presses the row's button and answers the two requests the form loads with: the categories
+     * for its picker, and the corrections standing on the days ahead under the row's own category,
+     * which only this opening of the form asks for. What that list is and does is the form's own
+     * business -- see the correction dialog's tests; here it is answered with nothing.
+     */
     const openForm = (fixture: ComponentFixture<DayDetailsPanelComponent>) => {
       pairButton(fixture)!.click();
       fixture.detectChanges();
 
       httpMock.expectOne('/api/categories').flush([{ id: 1, name: 'Élelmiszer' }]);
+      httpMock
+        .expectOne((request) => request.url === `/api/daily-balances/${key}/corrections/upcoming`)
+        .flush([]);
       fixture.detectChanges();
 
       return fixture.debugElement.query((node) => node.name === 'app-correction-dialog');

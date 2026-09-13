@@ -5,6 +5,7 @@ import com.cashtracker.category.CategoryRepository;
 import com.cashtracker.correction.Correction;
 import com.cashtracker.correction.CorrectionDto;
 import com.cashtracker.correction.CorrectionRepository;
+import com.cashtracker.correction.UpcomingCorrectionDto;
 import com.cashtracker.transaction.Transaction;
 import com.cashtracker.transaction.TransactionDto;
 import com.cashtracker.transaction.TransactionRepository;
@@ -124,6 +125,67 @@ public class DailyBalanceService {
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "no category named '" + request.category() + "'")),
                 request.comment().strip(), request.amount(), request.onlyMove()));
+    }
+
+    /**
+     * The corrections filed under {@code category} on the days after {@code date}, oldest first --
+     * what the form offers while a correction is being written against one of that day's
+     * transactions. The movement was expected further on, by the projection or by whoever put it
+     * there, and the transaction on screen turns out to have been it; choosing one brings it back
+     * to the transaction instead of writing a second correction beside it (see
+     * {@link #claimTransaction}).
+     *
+     * <p>A blank category is an empty list rather than a bad request: a transaction no category
+     * has been worked out for matches nothing, which is a truthful answer and one the form already
+     * knows how to show. The day itself is left out -- its own corrections are paired from the
+     * panel, where they are already on screen, rather than brought forward to where they are.
+     */
+    @Transactional(readOnly = true)
+    public List<UpcomingCorrectionDto> findUpcomingCorrections(LocalDate date, String category) {
+        if (category == null || category.isBlank()) {
+            return List.of();
+        }
+
+        return correctionRepository.findUnclaimedFrom(category, date.plusDays(1)).stream()
+                .map(UpcomingCorrectionDto::from)
+                .toList();
+    }
+
+    /**
+     * Brings a correction standing on a later day onto the transaction it turns out to have been:
+     * it is filed under that transaction's day and claims it, in one edit. Empty when the day has
+     * no stored balance or holds no such correction, as for every other edit addressed at one.
+     *
+     * <p>A move and a pairing together, and deliberately not two requests: half of it stored is a
+     * correction sitting on a day it was never meant for, or one claiming nothing on the day it
+     * was moved to. Each half keeps the rule it has on its own -- a correction claiming
+     * transactions may not leave its day ({@link #moveCorrection}), and neither day may be
+     * reviewed -- so a correction already claiming something is a bad request rather than a move
+     * that quietly drags its old day's rows along.
+     *
+     * <p>The amount goes with the claim: the correction comes to be worth what it claims, exactly
+     * as pairing one from the panel makes it ({@link Correction#setPairedTransactions}). A figure
+     * the projection worked out from a predictions file is an estimate of this transaction, and
+     * the transaction is what actually happened.
+     */
+    @Transactional
+    public Optional<CorrectionDto> claimTransaction(LocalDate date, long correctionId, long transactionId) {
+        return editCorrection(date, correctionId, (correction, balance) -> {
+            if (!correction.getPairedTransactions().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "correction " + correctionId + " re-categorises transactions of " + date);
+            }
+
+            Transaction transaction = transactionRepository.findById(transactionId)
+                    .orElseThrow(() -> new IllegalArgumentException("no transaction " + transactionId));
+            DailyBalance target = transaction.getDailyBalance();
+            if (target.isReviewed()) {
+                throw new IllegalArgumentException("day " + target.getDate() + " is already reviewed");
+            }
+
+            correction.moveTo(target);
+            correction.setPairedTransactions(List.of(transaction));
+        });
     }
 
     /**

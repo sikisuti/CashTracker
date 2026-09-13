@@ -5,6 +5,7 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   linkedSignal,
@@ -15,7 +16,7 @@ import {
 import { Subscription } from 'rxjs';
 import { CategoryService } from '../categories/category.service';
 import { FORMATS } from '../locale';
-import { DayCorrection, DayTransaction } from './daily-balance.model';
+import { DayCorrection, DayTransaction, UpcomingCorrection } from './daily-balance.model';
 import { DailyBalanceService } from './daily-balance.service';
 import { DayEntry } from './month.model';
 
@@ -37,6 +38,13 @@ import { DayEntry } from './month.model';
  * the transaction -- its category and its amount, which is what a correction accounting for it
  * usually says -- and both stay editable: a correction may be filed elsewhere than the transaction
  * it re-categorises, and may be worth less than it.
+ *
+ * <p>That same opening also offers the corrections already standing on the days ahead under the
+ * transaction's own category, and a form opened on nothing offers none: the list is for the case
+ * where the movement was expected and has now landed, which is only a question a transaction can
+ * raise. Choosing one brings it back to this day against the transaction rather than writing a
+ * second correction beside it -- the write is the other one, and the form is left as it was, so a
+ * refused bring-forward can still be finished by hand.
  */
 @Component({
   selector: 'app-correction-dialog',
@@ -65,6 +73,19 @@ export class CorrectionDialogComponent {
   protected readonly categories = signal<string[]>([]);
   protected readonly loadingCategories = signal(false);
   protected readonly categoriesFailed = signal(false);
+
+  /**
+   * The corrections already standing on the days ahead under the transaction's category, any of
+   * which this transaction may turn out to have been. Empty whenever the form was not opened
+   * against a transaction, and whenever that transaction is filed under nothing: there is no
+   * category to match, so nothing is asked for.
+   */
+  protected readonly upcoming = signal<UpcomingCorrection[]>([]);
+  protected readonly loadingUpcoming = signal(false);
+  protected readonly upcomingFailed = signal(false);
+  /** The correction being brought forward, so the list can be held while the write is in flight. */
+  protected readonly bringing = signal<number | null>(null);
+  protected readonly bringFailed = signal(false);
 
   /**
    * The category the form opens on: the one the correction being rewritten is filed under, or the
@@ -126,9 +147,16 @@ export class CorrectionDialogComponent {
 
   private categoryRequest: Subscription | null = null;
   private saveRequest: Subscription | null = null;
+  private upcomingRequest: Subscription | null = null;
+  private bringRequest: Subscription | null = null;
 
   constructor() {
     this.loadCategories();
+
+    // The list belongs to the transaction the form was opened against, and this form serves every
+    // opening of it: an effect rather than a call here, so a second press on another row's button
+    // re-asks rather than leaving the first row's answer on screen.
+    effect(() => this.loadUpcoming());
 
     // Opened as a modal rather than rendered open, so it takes the focus and dims what is behind.
     // Guarded for jsdom's sake, where there is nothing to dim and no focus to take.
@@ -140,6 +168,8 @@ export class CorrectionDialogComponent {
     inject(DestroyRef).onDestroy(() => {
       this.categoryRequest?.unsubscribe();
       this.saveRequest?.unsubscribe();
+      this.upcomingRequest?.unsubscribe();
+      this.bringRequest?.unsubscribe();
     });
   }
 
@@ -171,6 +201,77 @@ export class CorrectionDialogComponent {
 
     return !filed || categories.includes(filed) ? categories : [filed, ...categories];
   });
+
+  /**
+   * Asks for the corrections standing on the days after this one under the transaction's category.
+   * Nothing is asked for when the form was not opened against a transaction, or when that
+   * transaction is filed under nothing -- an unfiled row matches no category, so there is no
+   * question to put. Also the retry button, which is why it reads the inputs rather than taking
+   * them.
+   */
+  protected loadUpcoming(): void {
+    const category = this.pairWith()?.category;
+
+    this.upcomingRequest?.unsubscribe();
+    this.bringRequest?.unsubscribe();
+    this.upcoming.set([]);
+    this.upcomingFailed.set(false);
+    this.bringing.set(null);
+    this.bringFailed.set(false);
+
+    if (!category) {
+      this.loadingUpcoming.set(false);
+      return;
+    }
+
+    this.loadingUpcoming.set(true);
+    this.upcomingRequest = this.dailyBalanceService
+      .getUpcomingCorrections(this.day().key, category)
+      .subscribe({
+        next: (corrections) => {
+          this.upcoming.set(corrections);
+          this.loadingUpcoming.set(false);
+        },
+        error: () => {
+          this.upcomingFailed.set(true);
+          this.loadingUpcoming.set(false);
+        },
+      });
+  }
+
+  /**
+   * Brings one of the listed corrections back to this day against the transaction the form was
+   * opened on: it is filed here, claims the transaction and comes to be worth what the transaction
+   * is. That is the whole write -- nothing the form holds is sent, since the correction being
+   * moved already says what it is for -- so the stored row goes straight back to the panel and the
+   * form closes with it.
+   *
+   * <p>A double click, as the list says: a single one only moves the selection along it, and a row
+   * that moved money the moment it was touched would be a hard thing to have touched by accident.
+   */
+  protected bringForward(correction: UpcomingCorrection): void {
+    const transaction = this.pairWith();
+    if (!transaction || this.saving() || this.bringing() !== null) {
+      return;
+    }
+
+    this.bringing.set(correction.id);
+    this.bringFailed.set(false);
+
+    this.bringRequest = this.dailyBalanceService
+      .claimTransaction(correction.date, correction.id, transaction.id)
+      .subscribe({
+        next: (stored) => {
+          this.bringing.set(null);
+          this.saved.emit(stored);
+        },
+        // Nothing was written, so the list stands and the form can still be filled in by hand.
+        error: () => {
+          this.bringing.set(null);
+          this.bringFailed.set(true);
+        },
+      });
+  }
 
   /** The text an input carries, so no template has to cast the event target itself. */
   protected value(event: Event): string {

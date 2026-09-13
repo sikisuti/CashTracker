@@ -226,4 +226,96 @@ class CorrectionRepositoryTest {
 
         assertThat(reload(stored).getPairedTransactions()).isEmpty();
     }
+
+    /**
+     * The list the correction form offers when it was opened against a transaction. Run against
+     * the real database rather than mocked, because what is being checked is a comparison SQLite
+     * makes on a text-stored date column: the bound is the day after the transaction's, and the
+     * day the form was opened on must fall outside it whichever way the parameter renders.
+     */
+    @Test
+    void offersTheCorrectionsOfTheDaysAfterTheOneAskedAbout() {
+        Category groceries = category();
+        LocalDate today = windowStart();
+        correction(day(today), groceries, "ma");
+        correction(day(today.plusDays(1)), groceries, "holnap");
+        correction(day(today.plusDays(5)), groceries, "jovo heten");
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findUnclaimedFrom(groceries.getName(), today.plusDays(1)))
+                .extracting(Correction::getComment)
+                .containsExactly("holnap", "jovo heten");
+    }
+
+    @Test
+    void leavesOutTheCorrectionsOfEveryOtherCategory() {
+        Category groceries = category();
+        Category savings = category();
+        LocalDate today = windowStart();
+        correction(day(today.plusDays(1)), groceries, "bevasarlas");
+        correction(day(today.plusDays(2)), savings, "megtakaritas");
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findUnclaimedFrom(groceries.getName(), today.plusDays(1)))
+                .extracting(Correction::getComment)
+                .containsExactly("bevasarlas");
+    }
+
+    /** A correction claiming its own day's rows cannot leave that day, so it is not worth offering. */
+    @Test
+    void leavesOutACorrectionThatAlreadyReCategorisesATransaction() {
+        Category groceries = category();
+        LocalDate today = windowStart();
+        DailyBalance spoken = day(today.plusDays(1));
+        Transaction transaction = entityManager.persist(new Transaction(spoken, "kartyas vasarlas",
+                LocalDateTime.of(2026, 8, 19, 10, 30), -3200, "1234", "Bolt", "", groceries));
+        entityManager.persist(new Correction(spoken, groceries, "parositott", -3200, false, Set.of(transaction)));
+        correction(day(today.plusDays(2)), groceries, "szabad");
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findUnclaimedFrom(groceries.getName(), today.plusDays(1)))
+                .extracting(Correction::getComment)
+                .containsExactly("szabad");
+    }
+
+    /** A settled day takes no edit at all, this one included. */
+    @Test
+    void leavesOutTheCorrectionsOfAReviewedDay() {
+        Category groceries = category();
+        LocalDate today = windowStart();
+        entityManager.persist(new Correction(
+                entityManager.persist(new DailyBalance(today.plusDays(1), 1000, false, false, true)),
+                groceries, "lezart napon", -500, false, Set.of()));
+        correction(day(today.plusDays(2)), groceries, "nyitott napon");
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.findUnclaimedFrom(groceries.getName(), today.plusDays(1)))
+                .extracting(Correction::getComment)
+                .containsExactly("nyitott napon");
+    }
+
+    private Category category() {
+        return entityManager.persist(new Category("Kategoria-" + UUID.randomUUID()));
+    }
+
+    private Correction correction(DailyBalance on, Category filedUnder, String comment) {
+        return entityManager.persist(new Correction(on, filedUnder, comment, -500, false, Set.of()));
+    }
+
+    /**
+     * The first day of a stretch this test may have to itself. The date column is unique and the
+     * database file is shared by the class, so each of these tests needs its own dates -- a decade
+     * clear of the ones {@link #setUpDay} hands out.
+     */
+    private static LocalDate windowStart() {
+        return LocalDate.of(2027, 3, 1).plusDays(counter++ * 10L);
+    }
 }

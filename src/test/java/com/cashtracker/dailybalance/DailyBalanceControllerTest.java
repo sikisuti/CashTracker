@@ -7,6 +7,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.cashtracker.correction.CorrectionDto;
+import com.cashtracker.correction.UpcomingCorrectionDto;
 import com.cashtracker.transaction.TransactionDto;
 
 import java.time.LocalDate;
@@ -403,5 +404,73 @@ class DailyBalanceControllerTest {
                 .andExpect(status().isBadRequest());
 
         verify(service, never()).moveCorrection(any(), anyLong(), any());
+    }
+
+    private static final String CLAIMED = "/api/daily-balances/2026-08-19/corrections/3/claimed-transaction";
+
+    @Test
+    void listsTheCorrectionsStandingOnTheDaysAheadUnderOneCategory() throws Exception {
+        when(service.findUpcomingCorrections(DATE, "Elelmiszer")).thenReturn(List.of(
+                new UpcomingCorrectionDto(7L, LocalDate.of(2026, 9, 1), "Elelmiszer", "bevasarlas", -22000)));
+
+        mockMvc.perform(get("/api/daily-balances/2026-08-19/corrections/upcoming")
+                        .param("category", "Elelmiszer"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].date").value("2026-09-01"))
+                .andExpect(jsonPath("$[0].comment").value("bevasarlas"))
+                .andExpect(jsonPath("$[0].amount").value(-22000));
+    }
+
+    /** An unfiled transaction has no category to ask about, and gets an empty list rather than a 400. */
+    @Test
+    void asksWithoutACategoryWhenNoneWasGiven() throws Exception {
+        when(service.findUpcomingCorrections(DATE, null)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/daily-balances/2026-08-19/corrections/upcoming"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        verify(service).findUpcomingCorrections(DATE, null);
+    }
+
+    @Test
+    void bringsACorrectionForwardOntoTheTransactionNamedInTheBody() throws Exception {
+        when(service.claimTransaction(DATE, 3L, 11L)).thenReturn(Optional.of(
+                new CorrectionDto(3L, "Elelmiszer", "bevasarlas", -22000, false, true, List.of(11L))));
+
+        mockMvc.perform(put(CLAIMED).contentType(APPLICATION_JSON).content("{\"transactionId\":11}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(3))
+                .andExpect(jsonPath("$.amount").value(-22000))
+                .andExpect(jsonPath("$.pairedTransactionIds[0]").value(11));
+
+        verify(service).claimTransaction(DATE, 3L, 11L);
+    }
+
+    @Test
+    void reportsNotFoundWhenBringingForwardACorrectionThatIsNotThere() throws Exception {
+        when(service.claimTransaction(DATE, 3L, 11L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(put(CLAIMED).contentType(APPLICATION_JSON).content("{\"transactionId\":11}"))
+                .andExpect(status().isNotFound());
+    }
+
+    /** No such transaction, a reviewed day at either end, a correction already paired. */
+    @Test
+    void reportsBadRequestWhenTheCorrectionCannotBeBroughtForward() throws Exception {
+        when(service.claimTransaction(DATE, 3L, 11L)).thenThrow(new IllegalArgumentException("paired"));
+
+        mockMvc.perform(put(CLAIMED).contentType(APPLICATION_JSON).content("{\"transactionId\":11}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsABringForwardWithoutATransactionAsBadRequest() throws Exception {
+        mockMvc.perform(put(CLAIMED).contentType(APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).claimTransaction(any(), anyLong(), anyLong());
     }
 }

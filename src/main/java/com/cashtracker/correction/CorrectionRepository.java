@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 
@@ -45,6 +46,35 @@ public interface CorrectionRepository extends JpaRepository<Correction, Long> {
      * SQLite would not cascade. A bulk delete would leave the join rows behind.
      */
     List<Correction> findByDailyBalanceIdIn(Collection<Long> dailyBalanceIds);
+
+    /**
+     * The corrections filed under one category on {@code fromInclusive} and the days after it,
+     * oldest day first. What the day panel offers while a correction is being written against a
+     * transaction: a movement already expected further on -- by the projection, or by whoever
+     * dragged it there -- which this transaction turns out to have been. Passed the day after the
+     * transaction's own, since a correction already sitting on that day is paired from the panel
+     * rather than brought forward to it.
+     *
+     * <p>Only the rows that move could actually be made on are listed, so nothing is offered that
+     * could only be refused: one already claiming transactions cannot leave its day (those are
+     * that day's rows, and they stay there), and neither may anything on a day already reviewed.
+     *
+     * <p>{@code >=} against a text-stored date column is right whichever way the parameter renders
+     * -- see {@code DailyBalanceRepository} for why a closed <em>upper</em> bound would not be. The
+     * day and the category are fetched along with each row: the list names both, and one query
+     * beats one per distinct day and category on top of it.
+     */
+    @Query("""
+            select c from Correction c
+            join fetch c.dailyBalance day
+            join fetch c.category category
+            where category.name = :category
+              and day.date >= :fromInclusive
+              and day.reviewed = false
+              and c.pairedTransactions is empty
+            order by day.date asc, c.id asc
+            """)
+    List<Correction> findUnclaimedFrom(String category, LocalDate fromInclusive);
 
     /**
      * Every day's <em>paired</em> corrections added up -- the ones re-categorising at least one of

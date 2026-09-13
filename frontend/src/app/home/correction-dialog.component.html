@@ -28,6 +28,59 @@
         </p>
       }
 
+      <!-- Only a correction written against a transaction gets this list: it answers "was this
+           transaction the movement already expected further on?", which is a question nothing but
+           a transaction can raise. -->
+      @if (pairWith()) {
+        <section class="field upcoming">
+          <span class="field-label">Későbbi korrekciók</span>
+
+          @if (loadingUpcoming()) {
+            <p class="status upcoming-status">Későbbi korrekciók betöltése…</p>
+          } @else if (upcomingFailed()) {
+            <p class="status error upcoming-status">
+              A későbbi korrekciók betöltése nem sikerült.
+              <button type="button" class="retry" (click)="loadUpcoming()">Újrapróbálkozás</button>
+            </p>
+          } @else if (!upcoming().length) {
+            <p class="status upcoming-status">Nincs későbbi korrekció ebben a kategóriában.</p>
+          } @else {
+            <ul class="upcoming-list">
+              @for (row of upcoming(); track row.id) {
+                <li>
+                  <!-- Double click, not click: this moves money the moment it lands, and the
+                       list is read down before anything in it is chosen. -->
+                  <button
+                    type="button"
+                    class="upcoming-row"
+                    [disabled]="saving() || bringing() !== null"
+                    [class.busy]="bringing() === row.id"
+                    (dblclick)="bringForward(row)"
+                    (keydown.enter)="bringForward(row)"
+                  >
+                    <span class="upcoming-date">{{ row.date | date: formats.date }}</span>
+                    <span class="upcoming-comment">{{ row.comment }}</span>
+                    <span class="upcoming-amount">
+                      {{
+                        row.amount | currency: formats.currency : 'symbol' : formats.currencyDigits
+                      }}
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
+            <span class="hint">
+              Dupla kattintásra a korrekció átkerül erre a napra, a tranzakcióhoz párosítva, és
+              annak összegét veszi fel.
+            </span>
+          }
+
+          @if (bringFailed()) {
+            <p class="status error upcoming-status">A korrekció áthozása nem sikerült.</p>
+          }
+        </section>
+      }
+
       <label class="field">
         <span class="field-label">Kategória</span>
         <select
