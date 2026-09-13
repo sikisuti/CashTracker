@@ -38,6 +38,24 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     Set<String> findStoredBankIds(@Param("bankIds") Collection<String> bankIds);
 
     /**
+     * The fingerprints of the transactions stored against one day -- the second duplicate check an
+     * .xlsx import makes, asked once per day of the file, for the rows the bank identifier left
+     * unanswered.
+     *
+     * <p>Four columns rather than the entities: the import only asks whether it holds each row
+     * already, and loading a day's transactions with the category of every one of them to answer
+     * that would be so much wasted work. Keyed on the daily balance's id rather than the date, as
+     * every other per-day query is, so SQLite's text-stored date column is never compared.
+     */
+    @Query("""
+            select new com.cashtracker.transaction.TransactionFingerprint(
+                t.owner, t.comment, t.transactionDateTime, t.amount)
+            from Transaction t
+            where t.dailyBalance.id = :dayId
+            """)
+    List<TransactionFingerprint> findFingerprintsByDailyBalanceId(@Param("dayId") Long dayId);
+
+    /**
      * Every transaction, with the day it belongs to and its category already loaded.
      *
      * <p>For the search, which has to read the whole table: matching ignores case, and SQLite's own

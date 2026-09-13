@@ -132,13 +132,32 @@ keeps whatever balance it was projected to have — the import works no balances
 is that the figure stops being labelled a projection and the day becomes reviewable.
 
 Re-importing a file, or one overlapping an earlier import, is the normal case rather than a
-mistake — the skipped unbooked rows come back with a booking date in the next export. So
-`transactions.bank_id` stores the export's "Banki azonosító" (column 6) and the import asks
-`findStoredBankIds` once per file for the identifiers it already holds, skipping those rows and
-counting them into `ExcelImportResult.skipped`. The column is nullable and **not** unique: rows
-with no identifier — everything from the CashCounter import and everything stored before V4 — take
-no part in the comparison and are always imported, and a bank that ever reused an identifier
-should give a skipped row rather than a failed import.
+mistake — the skipped unbooked rows come back with a booking date in the next export. A row already
+held is recognised in two steps, and the import is taken **a day at a time** so that what the
+database holds for a day is read once for the whole of it: the rows are grouped by booking date,
+and each day costs one `findByDate` and one `findFingerprintsByDailyBalanceId`, however many rows
+the file files there. Either step counts the row into `ExcelImportResult.skipped`.
+
+First the bank's own identifier. `transactions.bank_id` stores the export's "Banki azonosító"
+(column 6) and the import asks `findStoredBankIds` once per file for the identifiers it already
+holds. The column is nullable and **not** unique: rows with no identifier take no part in this
+comparison, since `IN` never holds for NULL, and a bank that ever reused an identifier gives a
+skipped row rather than a failed import.
+
+Then, and only for the rows the identifier answered nothing for, the fields themselves —
+`TransactionFingerprint`, which is a transaction's **owner, comment, transaction datetime and
+amount**. That is what recognises a transaction stored without an identifier: everything from the
+CashCounter import and everything stored before V4 carries none, so an identifier comparison can
+say nothing at all about those. The booking date is no part of the fingerprint because the
+comparison is only ever made within one day, between the rows the import would file there and what
+is stored against that day already.
+
+The day's stored transactions are **counted** by fingerprint rather than merely listed, so one of
+them answers for at most one row of the file: a day can hold two transactions alike in all four
+fields (two charges booked together at the same second, say), and were the fingerprint a
+yes-or-no, a file bringing both while the database held one would lose the other for good. Nothing
+the import writes is added to that count — two rows of one file alike in every field are two
+transactions, told apart by the identifiers the first step has already had from them.
 
 Unlike the rest of the backend, `ExcelImportException` messages are written in Hungarian: the
 controller hands them to the browser, which shows them verbatim in a toast.

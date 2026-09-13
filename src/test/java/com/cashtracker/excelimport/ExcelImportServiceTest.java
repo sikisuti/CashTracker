@@ -8,6 +8,7 @@ import com.cashtracker.dailybalance.DailyBalanceRepository;
 import com.cashtracker.settings.MissingSettingException;
 import com.cashtracker.settings.SettingsService;
 import com.cashtracker.transaction.Transaction;
+import com.cashtracker.transaction.TransactionFingerprint;
 import com.cashtracker.transaction.TransactionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -58,6 +60,10 @@ class ExcelImportServiceTest {
     private static final String OUR_ACCOUNT = "1177353504210012";
 
     private static final ImportedRow ROW = row("2026082508400019522");
+
+    /** What the database would hold for {@link #ROW} had it been stored without an identifier. */
+    private static final TransactionFingerprint LIKE_ROW = new TransactionFingerprint(
+            "SARKI PÉKSÉG", "kenyér", LocalDateTime.of(2026, 8, 25, 8, 40, 27), -2363);
 
     private static ImportedRow row(String bankId) {
         return onDate(DATE, bankId);
@@ -307,7 +313,7 @@ class ExcelImportServiceTest {
     }
 
     @Test
-    void takesARowWithNoBankIdentifierEvenThoughItCannotBeRecognisedAgain() {
+    void takesARowWithNoBankIdentifierThatNothingStoredAnswersTo() {
         configured();
         when(parser.parse(any(), any())).thenReturn(List.of(row(null)));
         when(dailyBalanceRepository.findByDate(DATE))
@@ -315,8 +321,9 @@ class ExcelImportServiceTest {
 
         assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(1, 0));
 
-        // Nothing to ask about: a row with no identifier can match nothing already stored, which is
-        // what keeps transactions from before the column existed out of the comparison.
+        // Nothing to ask about: a row with no identifier can match none of the stored identifiers,
+        // which is what keeps transactions from before the column existed out of that comparison.
+        // What answers for such a row is the day's own transactions, and this day holds none.
         verify(transactionRepository, never()).findStoredBankIds(any());
         assertThat(savedTransaction().getBankId()).isNull();
     }
@@ -355,6 +362,114 @@ class ExcelImportServiceTest {
         verify(dailyBalanceRepository, never()).save(any());
     }
 
+    @Test
+    void leavesAloneARowTheDayAlreadyHoldsUnderNoBankIdentifier() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+        when(transactionRepository.findFingerprintsByDailyBalanceId(7L)).thenReturn(List.of(LIKE_ROW));
+
+        // ROW's own identifier is stored nowhere, so the four fields are all there is to go on --
+        // which is the case for everything the CashCounter import left behind.
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(0, 1));
+
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void recognisesARowWithNoBankIdentifierOfItsOwnByItsFieldsAlone() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(row(null)));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+        when(transactionRepository.findFingerprintsByDailyBalanceId(7L)).thenReturn(List.of(LIKE_ROW));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(0, 1));
+
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void takesARowDifferingFromWhatTheDayHoldsInAnyOneOfTheFourFields() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+        when(transactionRepository.findFingerprintsByDailyBalanceId(7L)).thenReturn(List.of(
+                new TransactionFingerprint("MÁSIK PÉKSÉG", "kenyér", ROW.transactionDateTime(), -2363),
+                new TransactionFingerprint("SARKI PÉKSÉG", "tejföl", ROW.transactionDateTime(), -2363),
+                new TransactionFingerprint("SARKI PÉKSÉG", "kenyér", ROW.transactionDateTime().plusMinutes(1), -2363),
+                new TransactionFingerprint("SARKI PÉKSÉG", "kenyér", ROW.transactionDateTime(), -2364)));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(1, 0));
+    }
+
+    @Test
+    void takesTheSecondOfTwoRowsAlikeInEveryFieldWhenTheDayHoldsOnlyOne() {
+        configured();
+        // Two charges booked together at the same second are two transactions, and the day holds
+        // one of them: taking the fields as a yes-or-no would drop the other for good.
+        when(parser.parse(any(), any())).thenReturn(List.of(row("a"), row("b")));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+        when(transactionRepository.findFingerprintsByDailyBalanceId(7L)).thenReturn(List.of(LIKE_ROW));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(1, 1));
+
+        assertThat(savedTransaction().getBankId()).isEqualTo("b");
+    }
+
+    @Test
+    void leavesBothAloneWhenTheDayHoldsAsManySuchTransactionsAsTheFileBrings() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(row("a"), row("b")));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+        when(transactionRepository.findFingerprintsByDailyBalanceId(7L))
+                .thenReturn(List.of(LIKE_ROW, LIKE_ROW));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(0, 2));
+
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void asksWhatADayHoldsOnceHoweverManyRowsTheFileFilesThere() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(row("a"), row("b"), row("c")));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(3, 0));
+
+        verify(transactionRepository).findFingerprintsByDailyBalanceId(7L);
+    }
+
+    @Test
+    void asksAboutEachDayOnceEvenWhenTheFileInterleavesTheDays() {
+        LocalDate other = DATE.plusDays(1);
+        configured();
+        when(parser.parse(any(), any()))
+                .thenReturn(List.of(onDate(DATE, "a"), onDate(other, "b"), onDate(DATE, "c")));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.of(storedDay(DATE, 7L)));
+        when(dailyBalanceRepository.findByDate(other)).thenReturn(Optional.of(storedDay(other, 8L)));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(3, 0));
+
+        verify(dailyBalanceRepository).findByDate(DATE);
+        verify(dailyBalanceRepository).findByDate(other);
+        verify(transactionRepository).findFingerprintsByDailyBalanceId(7L);
+        verify(transactionRepository).findFingerprintsByDailyBalanceId(8L);
+    }
+
+    @Test
+    void asksNothingAboutADayTheDatabaseHoldsNoRowFor() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE)).thenReturn(Optional.empty());
+        when(dailyBalanceRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(service.importTransactions(input())).isEqualTo(new ExcelImportResult(1, 0));
+
+        // A date with no day row has no transactions stored against it either.
+        verify(transactionRepository, never()).findFingerprintsByDailyBalanceId(any());
+    }
+
     private void configured() {
         when(settings.require(ExcelImportService.ACCOUNT_NUMBER_SETTING)).thenReturn(OUR_ACCOUNT);
         when(categoryMatcher.load()).thenReturn(new CategoryMatcher.Rules(List.of()));
@@ -369,6 +484,13 @@ class ExcelImportServiceTest {
     private void givenRuleMatching(Category category, String keyword) {
         when(categoryMatcher.load()).thenReturn(new CategoryMatcher.Rules(
                 List.of(new CategoryMatchingRule(category, keyword))));
+    }
+
+    /** A day the database already holds, with the id its transactions are asked for by. */
+    private static DailyBalance storedDay(LocalDate date, long id) {
+        DailyBalance day = new DailyBalance(date, 4818549, false, false, false);
+        ReflectionTestUtils.setField(day, "id", id);
+        return day;
     }
 
     private Transaction savedTransaction() {
