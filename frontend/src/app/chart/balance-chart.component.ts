@@ -10,10 +10,12 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { forkJoin } from 'rxjs';
 import { DailyBalance } from '../home/daily-balance.model';
 import { DailyBalanceService } from '../home/daily-balance.service';
 import { toDateKey } from '../home/month.util';
 import { FORMATS, LOCALE } from '../locale';
+import { SavingService } from '../savings/saving.service';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import {
   BalanceChart,
@@ -22,6 +24,7 @@ import {
   Size,
   buildChart,
   nearestPoint,
+  withSavings,
 } from './balance-chart.util';
 
 /** How far either side of today the curve reaches. */
@@ -44,6 +47,7 @@ export class BalanceChartComponent {
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
+  private readonly savingService = inject(SavingService);
   private readonly dataRefresh = inject(DataRefreshService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -59,6 +63,7 @@ export class BalanceChartComponent {
     to: new Date(this.today.getFullYear() + YEARS, this.today.getMonth(), this.today.getDate()),
   };
 
+  /** The stored balances with each day's savings already added -- see `withSavings`. */
   private readonly balances = signal<readonly DailyBalance[]>([]);
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
@@ -126,7 +131,7 @@ export class BalanceChartComponent {
   protected readonly summary = computed(
     () =>
       `Napi egyenlegek görbéje ${formatDate(this.range.from, FORMATS.date, LOCALE)} és ` +
-      `${formatDate(this.range.to, FORMATS.date, LOCALE)} között.`,
+      `${formatDate(this.range.to, FORMATS.date, LOCALE)} között, a megtakarításokkal együtt.`,
   );
 
   constructor() {
@@ -140,22 +145,32 @@ export class BalanceChartComponent {
     afterNextRender(() => this.watchSize());
   }
 
+  /**
+   * The balances and the savings together, in one go: a day's figure is the two added, so a curve
+   * drawn from whichever arrived first would be wrong until the other did, and drawn twice for
+   * every visit. Either request failing fails the load -- a curve missing its savings is not a
+   * smaller answer but a different one.
+   */
   protected load(): void {
     this.loading.set(true);
     this.loadFailed.set(false);
 
-    this.dailyBalanceService
-      .getInRange(toDateKey(this.range.from), toDateKey(this.range.to))
-      .subscribe({
-        next: (balances) => {
-          this.balances.set(balances);
-          this.loading.set(false);
-        },
-        error: () => {
-          this.loadFailed.set(true);
-          this.loading.set(false);
-        },
-      });
+    forkJoin({
+      balances: this.dailyBalanceService.getInRange(
+        toDateKey(this.range.from),
+        toDateKey(this.range.to),
+      ),
+      savings: this.savingService.getAll(),
+    }).subscribe({
+      next: ({ balances, savings }) => {
+        this.balances.set(withSavings(balances, savings));
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loadFailed.set(true);
+        this.loading.set(false);
+      },
+    });
   }
 
   /** The day under the pointer, snapped to the nearest one: nobody aims at a two-pixel line. */

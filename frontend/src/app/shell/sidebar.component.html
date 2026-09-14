@@ -54,7 +54,8 @@
   </ul>
 
   <!-- Pushed to the foot of the rail: importing, setting up the rules that file what it brings in,
-       and projecting the days ahead are occasional errands, not places to go. -->
+       projecting the days ahead, and looking after the savings held outside the account are
+       occasional errands, not places to go. -->
   <div class="rail-footer">
     <button
       type="button"
@@ -161,6 +162,34 @@
       aria-hidden="true"
       (change)="predict($event)"
     />
+
+    <!-- Last in the rail, and apart from the three above it: those are the account's own errands,
+         one after another, while this is the money kept outside the account altogether. -->
+    <button
+      type="button"
+      class="savings"
+      aria-label="Megtakarítások"
+      title="Megtakarítások"
+      (click)="openSavings()"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <!-- A money box with its slot: what is put by rather than spent. -->
+        <path d="M3 12a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v3a2 2 0 0 1-2 2h-1v2h-3v-2H9v2H6v-2.4" />
+        <path d="M3 12v3a2 2 0 0 0 2 2" />
+        <path d="M10 6V5a2 2 0 0 1 2-2h3" />
+        <path d="M9.5 10.5h3" />
+        <path d="M16 12.5h.01" />
+      </svg>
+      <span class="label">Megtakarítások</span>
+    </button>
   </div>
 </nav>
 
@@ -174,4 +203,10 @@
      hits of a question asked some pages ago. -->
 @if (searchOpen()) {
   <app-search-dialog (closed)="searchOpen.set(false)" />
+}
+
+<!-- Rendered only while open, so the dialog loads the savings afresh each time rather than holding
+     a copy of a table another window may have changed. -->
+@if (savingsOpen()) {
+  <app-savings-dialog (closed)="savingsOpen.set(false)" />
 }

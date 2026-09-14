@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DailyBalance } from '../home/daily-balance.model';
 import { toDateKey } from '../home/month.util';
 import { LOCALE_PROVIDERS } from '../locale';
+import { Saving } from '../savings/saving.model';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import { BalanceChartComponent } from './balance-chart.component';
 
@@ -29,6 +30,15 @@ describe('BalanceChartComponent', () => {
     ...overrides,
   });
 
+  const saving = (overrides: Partial<Saving> = {}): Saving => ({
+    id: 1,
+    from: dayKey(-30),
+    to: null,
+    amount: 500_000,
+    comment: 'Megtakarítás',
+    ...overrides,
+  });
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [BalanceChartComponent],
@@ -38,13 +48,24 @@ describe('BalanceChartComponent', () => {
     httpMock = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => httpMock.verify());
+  // The two loads are one `forkJoin`, so either failing cancels the other: a cancelled request is
+  // what a failed load is expected to leave behind, not a missed answer.
+  afterEach(() => httpMock.verify({ ignoreCancelled: true }));
 
-  function render(balances: DailyBalance[]): ComponentFixture<BalanceChartComponent> {
+  /** Both of the loads the chart makes, answered. Most tests are about days, not savings. */
+  function answer(balances: DailyBalance[], savings: Saving[] = []): void {
+    httpMock.expectOne((request) => request.url === '/api/daily-balances').flush(balances);
+    httpMock.expectOne('/api/savings').flush(savings);
+  }
+
+  function render(
+    balances: DailyBalance[],
+    savings: Saving[] = [],
+  ): ComponentFixture<BalanceChartComponent> {
     const fixture = TestBed.createComponent(BalanceChartComponent);
     fixture.detectChanges();
 
-    httpMock.expectOne((request) => request.url === '/api/daily-balances').flush(balances);
+    answer(balances, savings);
     fixture.detectChanges();
 
     return fixture;
@@ -80,6 +101,7 @@ describe('BalanceChartComponent', () => {
     );
 
     request.flush([]);
+    httpMock.expectOne('/api/savings').flush([]);
   });
 
   it('should draw what happened and what is projected as separate strokes', () => {
@@ -170,9 +192,7 @@ describe('BalanceChartComponent', () => {
     TestBed.inject(DataRefreshService).refresh();
     fixture.detectChanges();
 
-    httpMock
-      .expectOne((request) => request.url === '/api/daily-balances')
-      .flush([balanceOn(0), balanceOn(1)]);
+    answer([balanceOn(0), balanceOn(1)]);
     fixture.detectChanges();
 
     expect(curves(fixture)).toHaveLength(2);
@@ -193,9 +213,48 @@ describe('BalanceChartComponent', () => {
     fixture.nativeElement.querySelector('.retry').click();
     fixture.detectChanges();
     httpMock.expectOne((request) => request.url === '/api/daily-balances').flush([balanceOn(0)]);
+    // The first load's savings request was cancelled when its sibling failed, and stays on the
+    // books beside the retry's own; the retry's is the later of the two.
+    const savings = httpMock.match('/api/savings');
+    savings[savings.length - 1].flush([]);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.status.error')).toBeNull();
     expect(curves(fixture)).toHaveLength(1);
+  });
+  it('should ask for the savings alongside the balances', () => {
+    const fixture = TestBed.createComponent(BalanceChartComponent);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/savings').flush([]);
+    httpMock.expectOne((request) => request.url === '/api/daily-balances').flush([]);
+  });
+
+  it('should add the savings held that day to the balance it draws', () => {
+    const fixture = render([balanceOn(0)], [saving({ from: dayKey(-10), to: null })]);
+
+    press(fixture, 'End');
+
+    // 100 000 stored, 500 000 put by.
+    expect(readout(fixture)!.textContent).toContain(`600${NBSP}000${NBSP}Ft`);
+  });
+
+  it('should leave a day no saving covers as the account alone', () => {
+    const fixture = render([balanceOn(0)], [saving({ from: dayKey(-10), to: dayKey(-1) })]);
+
+    press(fixture, 'End');
+
+    expect(readout(fixture)!.textContent).toContain(`100${NBSP}000${NBSP}Ft`);
+  });
+
+  it('should fail the load when the savings cannot be read', () => {
+    const fixture = TestBed.createComponent(BalanceChartComponent);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/savings').error(new ProgressEvent('error'));
+    fixture.detectChanges();
+
+    // A curve missing its savings is not a smaller answer but a different one, so nothing is drawn.
+    expect(fixture.nativeElement.querySelector('.status.error')).toBeTruthy();
+    expect(curves(fixture)).toHaveLength(0);
   });
 });

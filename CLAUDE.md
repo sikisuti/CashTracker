@@ -27,9 +27,9 @@ Frontend (run from `frontend/`):
   `--watch=false`: watching is off already outside a TTY.
 
 Legacy data import (one-off, wipes and replaces all category/daily-balance/transaction/correction
-data):
+data; `--legacy.import.savings-path` is optional and replaces the savings as well):
 ```bash
-java -jar target/cashtracker-0.0.1-SNAPSHOT.jar --spring.profiles.active=import-legacy --legacy.import.path="C:\path\to\export.json"
+java -jar target/cashtracker-0.0.1-SNAPSHOT.jar --spring.profiles.active=import-legacy --legacy.import.path="C:\path\to\export.json" --legacy.import.savings-path="C:\path\to\savings.jsn"
 ```
 
 ## Architecture
@@ -43,8 +43,9 @@ both the API and the compiled SPA. `src/main/resources/static/` in source contro
 
 **Package-by-feature backend**: each package under `com.cashtracker` is a vertical slice
 (`transaction`, `category`, `dailybalance`, `correction`, `legacyimport`, `excelimport`,
-`prediction`, `settings`), not a horizontal layer. `transaction`, `dailybalance`, `excelimport` and
-`prediction` expose a REST controller/service; the others are entity+repository pairs consumed
+`prediction`, `saving`, `settings`), not a horizontal layer. `transaction`, `dailybalance`,
+`excelimport`, `prediction` and `saving` expose a REST controller/service; the others are
+entity+repository pairs consumed
 internally (by `legacyimport`, by `dailybalance` for the day detail view, which reads the
 transaction and correction repositories to assemble `DayDetailsDto`, by `excelimport` for
 `settings`, and by `prediction`, which writes through the daily balance repository).
@@ -98,6 +99,15 @@ reasoning):
 category/daily-balance/transaction/correction data and reloads it inside one `@Transactional`
 call. Source transaction IDs are not globally unique across days, so correction-to-transaction
 pairing is resolved with a per-day ID map, not a global one.
+
+The savings export (`--legacy.import.savings-path`, `LegacySavingsReader`) is a second, optional
+file of the same shape as the predictions file — one JSON object per line, blank lines and `#`
+comments skipped, read as UTF-8 — each line `from`, optional `to`, `amount` and `comment`. Given,
+it replaces the whole `savings` table; left off, the table is not touched, an import of the
+account's own history saying nothing about money held outside it either way. Both files are read
+before either is stored, and stored in the one transaction, so a savings file with a bad line
+leaves the whole import undone rather than half of it; a rejected line is named by number, in
+English as the rest of the runner's messages are (nothing here reaches a browser).
 
 **Bank .xlsx import**: `excelimport` takes the bank's transaction export (`POST
 /api/transactions/import`, multipart, driven from the button at the foot of the sidebar). The
@@ -283,6 +293,39 @@ writes, and every day inside the buffer, are left alone entirely.
 entered. It is no longer what the deletion keys on — the buffer is what protects hand-made rows —
 but the day panel shows generated corrections as **ELŐREJELZETT**, since the next run replaces them
 and an edit made to one would not survive it.
+
+**Savings**: `saving` holds what is put by *outside* the bank account the rest of this database
+tracks — a bond, a deposit, cash in a drawer. Nothing books a transaction for such money, so it
+reaches no `DailyBalance`; what is stored instead is one row per amount over the span of days it
+counted for (`from`, optional `to`, `amount`, `comment`), and only the balance curve adds it in.
+The month list is an account of the account, where a figure nothing was booked for would not
+belong.
+
+`from` is inclusive and **`to` exclusive**, so a figure that changed is two rows whose spans meet
+on one date — which is exactly how the legacy export writes a climbing ladder of savings, and what
+the predictions file means by its own `endDate`. A null `to` is the figure still standing, counting
+from its start onwards forever; a span whose end is not after its start covers no day at all and is
+refused rather than stored. Overlapping spans are *not* refused: two savings held at once (a bond
+beside a deposit) are two rows over the same days, and a day's figure is their sum. A day no span
+covers is worth nought — a gap between two savings is a day nothing was put by, not a day to carry
+the figure before it forward.
+
+The columns are `from_date`/`to_date` (`from` and `to` being reserved words) and there is no index
+on either: nothing queries them by date. `GET /api/savings` answers the whole table, earliest span
+first, and the spans are applied in memory — there are a few dozen rows at most, the curve needs a
+year of days answered at once, and this keeps savings away from SQLite's text-stored dates, where a
+range comparison has to be written with care.
+
+The table is edited from a modal opened by the money-box button at the foot of the rail
+(`savings/savings-dialog.component`), last of the four and apart from the three above it: those are
+the account's own errands in the order one comes to them, while this is money no import brings in.
+One form writes a saving whether it is new (`POST`) or already stored (`PUT …/{id}`, all four
+fields, as the correction form does it), the pencil at the end of a row filling it from that row
+and marking the row as the one a save will overwrite. The list is not reloaded after a write: a new
+row is appended and an edited one replaces itself, the sort then carrying it to its place among the
+spans. A span covering no day disables the button and says why, rather than being refused by the
+server after the fact. Every write goes through `DataRefreshService` — the curve is on another
+page, and these figures are part of what it draws.
 
 **Settings**: the `settings` table is one row per configured value, `name` and `value` both text
 (`name`/`value`, not `key`/`value` — `KEY` is reserved in SQLite). It holds what a *user of an
@@ -470,6 +513,13 @@ balances from a year back to a year ahead, over one `GET /api/daily-balances`, a
 fixed rather than picked — the view asks one question, where the balance has been and where it is
 going, and the month list is where a chosen span is read. Like the month list it reloads through
 `DataRefreshService`, a projection run being a rewrite of a year of exactly these balances.
+
+**The savings are added to it, and to nothing else.** The page loads `GET /api/savings` beside the
+balances, in one `forkJoin` — a day's figure is the two added, so a curve drawn from whichever
+arrived first would be wrong until the other did — and `withSavings` adds each day's spans to that
+day's balance before anything is drawn. Either request failing fails the load: a curve missing its
+savings is not a smaller answer but a different one. A figure read off the curve therefore will not
+match the month list's balance for that day, which is why the line under the heading says so.
 
 The geometry is a pure function of the stored days and one measured box
 ([balance-chart.util.ts](frontend/src/app/chart/balance-chart.util.ts)), as the day panel's

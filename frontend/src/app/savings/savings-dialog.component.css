@@ -1,0 +1,290 @@
+/* The dialog element is the box itself, so it carries the panel's own border and radius rather
+   than wrapping something that does. Wider than the rules dialog: a row is two dates, an amount
+   and a comment, and the form under it holds all four side by side. */
+.savings-dialog {
+  width: min(42rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.savings-dialog::backdrop {
+  background: rgb(27 31 36 / 0.35);
+}
+
+.dialog-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.close {
+  margin-left: auto;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* The list scrolls rather than the dialog growing past the viewport: the form below it is what the
+   dialog is for, and it has to stay in sight however many savings there are. */
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  max-height: min(24rem, 50vh);
+  overflow-y: auto;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.savings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Span, amount, comment, then the ways to change it. The amount is right-aligned in a column of
+   its own: the figures are what one runs an eye down. */
+.saving {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--surface);
+}
+
+.saving .span {
+  display: inline-flex;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+
+.saving .dash {
+  color: var(--text-muted);
+}
+
+/* The figure standing now: a word rather than a date, and quieter than the dates around it. */
+.saving .open-ended {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.saving .amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.saving .comment {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  word-break: break-word;
+}
+
+/* The row being deleted stays where it is and goes quiet, rather than vanishing before the server
+   has agreed to it. */
+.saving.removing {
+  opacity: 0.5;
+}
+
+/* The row the form below is holding, so it is clear what a save will overwrite. */
+.saving.editing {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.operations {
+  display: flex;
+  gap: 0.125rem;
+}
+
+.edit,
+.remove {
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--text-muted);
+  font-size: 1.125rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.edit:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.remove:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--danger);
+}
+
+.edit:focus-visible,
+.remove:focus-visible,
+.retry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.edit:disabled,
+.remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* The form sits below the scrollport, on the dialog's footer ground, so it is always in reach. */
+.write-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 0 0 0.75rem 0.75rem;
+}
+
+/* One row on a roomy dialog, wrapping to stacked fields when there is no width for it. */
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 0 1 9rem;
+  min-width: 0;
+}
+
+/* The one field with anything to say at length, so it takes whatever width is left over. */
+.comment-field {
+  flex: 1 1 10rem;
+}
+
+.field-label {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.field input {
+  width: 100%;
+  padding: 0.3125rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field input:disabled {
+  color: var(--text-muted);
+  cursor: progress;
+}
+
+.actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+/* The one thing the form is for, so it is the only filled button in it. */
+.save {
+  padding: 0.3125rem 0.875rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.375rem;
+  background: var(--accent);
+  color: var(--surface-raised);
+  font: inherit;
+  cursor: pointer;
+}
+
+.save:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cancel {
+  padding: 0.3125rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cancel:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.save:focus-visible,
+.cancel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.status.error {
+  color: var(--danger);
+}
+
+.retry {
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

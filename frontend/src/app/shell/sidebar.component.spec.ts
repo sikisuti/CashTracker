@@ -101,9 +101,30 @@ describe('SidebarComponent', () => {
     const buttons: HTMLElement[] = Array.from(footer.querySelectorAll('button'));
 
     // A file arrives first, what it left uncategorised is what sends one to the rules, and only
-    // then is there anything settled to project the days ahead from.
-    expect(buttons.map((element) => element.className)).toEqual(['import', 'rules', 'predict']);
+    // then is there anything settled to project the days ahead from. The savings come after all
+    // three: they belong to no account this app imports.
+    expect(buttons.map((element) => element.className)).toEqual([
+      'import',
+      'rules',
+      'predict',
+      'savings',
+    ]);
     expect(footer.querySelector('.rules').getAttribute('aria-label')).toBe('Kategória szabályok');
+  });
+
+  it('should open the savings dialog, and only once it is asked for', () => {
+    const fixture = render();
+
+    expect(fixture.nativeElement.querySelector('.savings-dialog')).toBeNull();
+
+    fixture.nativeElement.querySelector('.sidebar .savings').click();
+    fixture.detectChanges();
+
+    // Opened, the dialog reads the table afresh rather than showing a copy of it.
+    httpMock.expectOne('/api/savings').flush([]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.savings-dialog')).toBeTruthy();
   });
 
   it('should open the rules dialog, and only once it is asked for', () => {

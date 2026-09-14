@@ -12,6 +12,8 @@ import com.cashtracker.legacyimport.LegacyExportJson.CorrectionJson;
 import com.cashtracker.legacyimport.LegacyExportJson.DailyBalanceJson;
 import com.cashtracker.legacyimport.LegacyExportJson.MonthlyBalanceJson;
 import com.cashtracker.legacyimport.LegacyExportJson.TransactionJson;
+import com.cashtracker.saving.Saving;
+import com.cashtracker.saving.SavingRepository;
 import com.cashtracker.transaction.Transaction;
 import com.cashtracker.transaction.TransactionRepository;
 import org.slf4j.Logger;
@@ -23,6 +25,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -30,6 +33,12 @@ import java.util.Set;
  * Loads a legacy CashCounter JSON export into the current schema. Wipes and replaces all
  * category/daily-balance/transaction/correction data, so it can be re-run against a refreshed
  * export without manual cleanup.
+ *
+ * <p>The savings export is a second, optional file, and the savings table is replaced only when one
+ * is given -- savings live outside the account this database tracks, and an import of the account's
+ * own history says nothing about them either way. Both files are read in the one transaction, so a
+ * savings file that turns out to be unreadable leaves the whole import undone rather than half of
+ * it.
  */
 @Service
 class LegacyImportService {
@@ -41,22 +50,29 @@ class LegacyImportService {
     private final DailyBalanceRepository dailyBalanceRepository;
     private final TransactionRepository transactionRepository;
     private final CorrectionRepository correctionRepository;
+    private final SavingRepository savingRepository;
 
     LegacyImportService(
             CategoryRepository categoryRepository,
             CategoryMatchingRuleRepository categoryMatchingRuleRepository,
             DailyBalanceRepository dailyBalanceRepository,
             TransactionRepository transactionRepository,
-            CorrectionRepository correctionRepository) {
+            CorrectionRepository correctionRepository,
+            SavingRepository savingRepository) {
         this.categoryRepository = categoryRepository;
         this.categoryMatchingRuleRepository = categoryMatchingRuleRepository;
         this.dailyBalanceRepository = dailyBalanceRepository;
         this.transactionRepository = transactionRepository;
         this.correctionRepository = correctionRepository;
+        this.savingRepository = savingRepository;
     }
 
+    /**
+     * @param savings the savings export's lines, or null when no savings file was given -- which
+     *        leaves the savings table exactly as it is rather than emptying it
+     */
     @Transactional
-    void importData(LegacyExportJson export) {
+    void importData(LegacyExportJson export, List<LegacySavingJson> savings) {
         clearExistingData();
 
         Map<String, Category> categoriesByName = importCategories(export);
@@ -76,6 +92,32 @@ class LegacyImportService {
 
         log.info("Imported {} categories, {} daily balances, {} transactions, {} corrections",
                 categoriesByName.size(), dayCount, transactionCount, correctionCount);
+
+        importSavings(savings);
+    }
+
+    /**
+     * Replaces the savings table with the file's rows, or leaves it alone when there is no file.
+     *
+     * <p>Replaced rather than added to, as everything else here is: the export is the whole of what
+     * was saved, and running the import twice must not double it.
+     */
+    private void importSavings(List<LegacySavingJson> savings) {
+        if (savings == null) {
+            log.info("No savings file given, leaving the savings table alone");
+            return;
+        }
+
+        savingRepository.deleteAllInBatch();
+        for (LegacySavingJson saving : savings) {
+            savingRepository.save(new Saving(
+                    LegacySavingsReader.date(saving.from(), "from"),
+                    LegacySavingsReader.date(saving.to(), "to"),
+                    saving.amount(),
+                    saving.comment()));
+        }
+
+        log.info("Imported {} savings", savings.size());
     }
 
     private void clearExistingData() {

@@ -5,6 +5,7 @@
  */
 
 import { DailyBalance } from '../home/daily-balance.model';
+import { Saving } from '../savings/saving.model';
 
 /** Inclusive first and last day the x axis spans, whether or not either has a stored balance. */
 export interface DateRange {
@@ -109,6 +110,47 @@ const round = (value: number): number => Math.round(value * 10) / 10;
  */
 export function dayOffset(from: Date, date: Date): number {
   return Math.round((date.getTime() - from.getTime()) / DAY_MS);
+}
+
+/**
+ * The balances with each day's savings added to it: what was actually held that day, rather than
+ * only what the bank account held.
+ *
+ * <p>Savings are money kept outside the account the rest of the app tracks, so no transaction ever
+ * books them and they reach no stored balance. Only the curve adds them -- the month list is an
+ * account of the account, where a figure nothing was booked for would not belong.
+ *
+ * <p>A day carries the sum of every span covering it, which is nought when no span does: a gap
+ * between two savings is a day nothing was put by, not a day to carry the figure before it
+ * forward. Several at once (a bond beside a deposit) are several spans, and add up.
+ *
+ * <p>Both ends are compared as text, which for `YYYY-MM-DD` is comparing as dates -- and the end
+ * is exclusive, so the day two spans meet on carries the later figure alone.
+ */
+export function withSavings(
+  balances: readonly DailyBalance[],
+  savings: readonly Saving[],
+): DailyBalance[] {
+  if (savings.length === 0) {
+    return [...balances];
+  }
+
+  return balances.map((balance) => ({
+    ...balance,
+    balance: balance.balance + savedOn(savings, balance.date),
+  }));
+}
+
+/** What every span covering `key` is worth, added up. */
+function savedOn(savings: readonly Saving[], key: string): number {
+  let total = 0;
+  for (const saving of savings) {
+    if (saving.from <= key && (saving.to === null || key < saving.to)) {
+      total += saving.amount;
+    }
+  }
+
+  return total;
 }
 
 /**

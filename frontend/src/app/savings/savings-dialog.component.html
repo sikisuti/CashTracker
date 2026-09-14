@@ -1,0 +1,166 @@
+<!-- Esc closes it the browser's own way; the event only tells the host to drop the component. -->
+<dialog #dialog class="savings-dialog" (cancel)="close()">
+  <header class="dialog-header">
+    <h2>Megtakarítások</h2>
+    <button type="button" class="close" aria-label="Bezárás" (click)="close()">×</button>
+  </header>
+
+  <div class="dialog-body">
+    <!-- Two things a row cannot say for itself: what this money is, and that the closing date is
+         the first day the amount no longer counts. The second is what makes a ladder of figures
+         readable -- each row ends where the next begins. -->
+    <p class="hint">
+      A bankszámlán kívül tartott összegek. Az egyenleggörbe minden naphoz hozzáadja az arra a napra
+      érvényes megtakarításokat. A záró dátum az első nap, amelyen az összeg már nem számít bele;
+      üresen hagyva a megtakarítás a kezdő dátumtól folyamatosan érvényes.
+    </p>
+
+    @if (loadFailed()) {
+      <p class="status error load-error">
+        A megtakarítások betöltése nem sikerült.
+        <button type="button" class="retry" (click)="load()">Újrapróbálkozás</button>
+      </p>
+    } @else if (loading()) {
+      <p class="status">Megtakarítások betöltése…</p>
+    } @else if (!savings().length) {
+      <p class="status empty">Még nincs egyetlen megtakarítás sem.</p>
+    } @else {
+      <ul class="savings">
+        @for (saving of savings(); track saving.id) {
+          <li
+            class="saving"
+            [class.removing]="removingId() === saving.id"
+            [class.editing]="editing()?.id === saving.id"
+          >
+            <!-- Each part in a span of its own, the gap between them coming from the row's own
+                 layout: Angular collapses the whitespace around a control-flow block, so a space
+                 written here would not survive to separate the dash from what follows it. -->
+            <span class="span">
+              <span>{{ saving.from | date: formats.date }}</span>
+              <span class="dash" aria-hidden="true">–</span>
+              <!-- A saving with no end is the figure standing now, and says so rather than
+                   showing a blank where a date would be. -->
+              @if (saving.to) {
+                <span>{{ saving.to | date: formats.date }}</span>
+              } @else {
+                <span class="open-ended">folyamatos</span>
+              }
+            </span>
+            <span class="amount">{{
+              saving.amount | currency: formats.currency : 'symbol' : formats.currencyDigits
+            }}</span>
+            <span class="comment">{{ saving.comment }}</span>
+            <span class="operations">
+              <button
+                type="button"
+                class="edit"
+                [disabled]="removingId() !== null"
+                [attr.aria-label]="(saving.comment || 'Megtakarítás') + ' szerkesztése'"
+                title="Szerkesztés"
+                (click)="edit(saving)"
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                class="remove"
+                [disabled]="removingId() !== null"
+                [attr.aria-label]="(saving.comment || 'Megtakarítás') + ' törlése'"
+                title="Törlés"
+                (click)="remove(saving)"
+              >
+                ×
+              </button>
+            </span>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (removeFailed()) {
+      <p class="status error remove-error">A megtakarítás törlése nem sikerült.</p>
+    }
+  </div>
+
+  <!-- The one form, whether a saving is being added or a stored one rewritten: a saving says the
+       same four things either way. -->
+  <form class="write-form" (submit)="submit($event)">
+    <div class="fields">
+      <label class="field">
+        <span class="field-label">Kezdő dátum</span>
+        <input
+          class="from-input"
+          type="date"
+          required
+          [value]="from()"
+          [disabled]="writing()"
+          (input)="from.set(value($event)); touched()"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Záró dátum</span>
+        <input
+          class="to-input"
+          type="date"
+          [value]="to()"
+          [disabled]="writing()"
+          (input)="to.set(value($event)); touched()"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Összeg</span>
+        <input
+          class="amount-input"
+          type="number"
+          step="1"
+          required
+          [value]="amount()"
+          [disabled]="writing()"
+          (input)="amount.set(value($event)); touched()"
+        />
+      </label>
+
+      <label class="field comment-field">
+        <span class="field-label">Megjegyzés</span>
+        <input
+          class="comment-input"
+          type="text"
+          autocomplete="off"
+          [value]="comment()"
+          [disabled]="writing()"
+          (input)="comment.set(value($event)); touched()"
+        />
+      </label>
+
+      <div class="actions">
+        <!-- Only while a stored row is being rewritten: with nothing to go back to, a way out of
+             the form is a way out of nothing. -->
+        @if (editing()) {
+          <button type="button" class="cancel" [disabled]="writing()" (click)="cancelEdit()">
+            Mégse
+          </button>
+        }
+        <button type="submit" class="save" [disabled]="!complete() || writing()">
+          @if (writing()) {
+            Mentés…
+          } @else if (editing()) {
+            Mentés
+          } @else {
+            Hozzáadás
+          }
+        </button>
+      </div>
+    </div>
+
+    @if (spanCoversNoDay()) {
+      <p class="status error span-error">
+        A záró dátumnak a kezdő dátum utánra kell esnie – ez az első nap, amelyen az összeg már nem
+        számít bele.
+      </p>
+    } @else if (writeError()) {
+      <p class="status error write-error">{{ writeError() }}</p>
+    }
+  </form>
+</dialog>

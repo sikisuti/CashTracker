@@ -1,5 +1,6 @@
 import { DailyBalance } from '../home/daily-balance.model';
-import { buildChart, nearestPoint } from './balance-chart.util';
+import { Saving } from '../savings/saving.model';
+import { buildChart, nearestPoint, withSavings } from './balance-chart.util';
 
 describe('buildChart', () => {
   /** Round numbers either way, so the geometry in an expectation is worked out rather than read. */
@@ -167,5 +168,77 @@ describe('nearestPoint', () => {
   it('should snap to the end nearest a pointer past either of them', () => {
     expect(nearestPoint(chart, -50)!.key).toBe('2026-01-01');
     expect(nearestPoint(chart, 900)!.key).toBe('2026-01-03');
+  });
+});
+
+describe('withSavings', () => {
+  const day = (date: string, amount: number): DailyBalance => ({
+    date,
+    balance: amount,
+    balanceSetManually: false,
+    predicted: false,
+    reviewed: false,
+    unpairedSpend: 0,
+  });
+
+  const saving = (from: string, to: string | null, amount: number): Saving => ({
+    id: 1,
+    from,
+    to,
+    amount,
+    comment: 'Megtakarítás',
+  });
+
+  const days = [day('2026-01-01', 1000), day('2026-01-02', 2000), day('2026-01-03', 3000)];
+
+  const balances = (result: DailyBalance[]): number[] => result.map((one) => one.balance);
+
+  it('should add what was held that day to the day it was held on', () => {
+    expect(balances(withSavings(days, [saving('2026-01-02', null, 500)]))).toEqual([
+      1000, 2500, 3500,
+    ]);
+  });
+
+  /** The end is the first day the amount no longer counts. */
+  it('should stop counting a saving on its closing date', () => {
+    expect(balances(withSavings(days, [saving('2026-01-01', '2026-01-03', 500)]))).toEqual([
+      1500, 2500, 3000,
+    ]);
+  });
+
+  /**
+   * Which is what makes a ladder of figures work: the legacy export writes a figure that changed
+   * as two rows meeting on one date, and that date carries the later figure alone.
+   */
+  it('should carry the later figure alone on the day two spans meet', () => {
+    const result = withSavings(days, [
+      saving('2026-01-01', '2026-01-02', 500),
+      saving('2026-01-02', null, 900),
+    ]);
+
+    expect(balances(result)).toEqual([1500, 2900, 3900]);
+  });
+
+  it('should add up savings held at the same time', () => {
+    const result = withSavings(days, [
+      saving('2026-01-01', null, 500),
+      saving('2026-01-01', null, 300),
+    ]);
+
+    expect(balances(result)).toEqual([1800, 2800, 3800]);
+  });
+
+  /** A gap between two savings is a day nothing was put by, not one to carry the figure forward. */
+  it('should leave a day no span covers as the account alone', () => {
+    const result = withSavings(days, [
+      saving('2026-01-01', '2026-01-02', 500),
+      saving('2026-01-03', null, 700),
+    ]);
+
+    expect(balances(result)).toEqual([1500, 2000, 3700]);
+  });
+
+  it('should leave the balances as they are when nothing is saved', () => {
+    expect(balances(withSavings(days, []))).toEqual([1000, 2000, 3000]);
   });
 });

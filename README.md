@@ -46,3 +46,23 @@ java -jar target/cashtracker-0.0.1-SNAPSHOT.jar --spring.profiles.active=import-
 ```
 
 The existing database file is backed up (timestamped `.bak-*` copy) before the import runs.
+
+A second, optional file brings in the savings — amounts held outside the bank account the app
+tracks, which the balance curve adds to each day it covers:
+
+```bash
+java -jar target/cashtracker-0.0.1-SNAPSHOT.jar --spring.profiles.active=import-legacy --legacy.import.path="C:\path\to\export.json" --legacy.import.savings-path="C:\path\to\savings.jsn"
+```
+
+The savings file holds one JSON object per line (blank lines and `#` comments are skipped):
+
+```json
+{"from":"2021-08-17","to":"2021-09-01","amount":100000,"comment":"Megtakarítás"}
+{"from":"2026-08-27","amount":6000000,"comment":"Megtakarítás"}
+```
+
+`from` is inclusive and `to` **exclusive** — the first day the amount no longer counts — so a
+figure that changed is two lines whose spans meet on one date. A line with no `to` is the amount
+still standing, counting from its start onwards. Given, the file replaces the whole savings table;
+left off, savings are left untouched. Both files are read before either is stored, so a bad line
+leaves the database exactly as it was.

@@ -4,6 +4,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { MatchingRulesDialogComponent } from '../categories/matching-rules-dialog.component';
 import { PredictionResult, PredictionService } from '../predictions/prediction.service';
+import { SavingsDialogComponent } from '../savings/savings-dialog.component';
 import { SearchDialogComponent } from '../search/search-dialog.component';
 import {
   TransactionImportResult,
@@ -15,7 +16,13 @@ import { ToastService } from './toast.service';
 
 @Component({
   selector: 'app-sidebar',
-  imports: [RouterLink, RouterLinkActive, MatchingRulesDialogComponent, SearchDialogComponent],
+  imports: [
+    RouterLink,
+    RouterLinkActive,
+    MatchingRulesDialogComponent,
+    SavingsDialogComponent,
+    SearchDialogComponent,
+  ],
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.css',
 })
@@ -57,6 +64,13 @@ export class SidebarComponent {
    */
   protected readonly searchOpen = signal(false);
 
+  /**
+   * Whether the savings dialog is up. Held here as the other two are: savings are money kept
+   * outside the account the rest of the app is about, so looking after them is an errand, not a
+   * place to go.
+   */
+  protected readonly savingsOpen = signal(false);
+
   /** The real file inputs, kept out of sight so the rail buttons can stand in for them. */
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
   private readonly predictionsInput = viewChild<ElementRef<HTMLInputElement>>('predictionsInput');
@@ -88,6 +102,10 @@ export class SidebarComponent {
 
   protected openSearch(): void {
     this.searchOpen.set(true);
+  }
+
+  protected openSavings(): void {
+    this.savingsOpen.set(true);
   }
 
   /**

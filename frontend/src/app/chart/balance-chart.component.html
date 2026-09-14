@@ -1,7 +1,12 @@
 <header class="page-header">
   <div class="page-title">
     <h1>Egyenleggörbe</h1>
-    <p>{{ range.from | date: formats.date }} – {{ range.to | date: formats.date }}</p>
+    <!-- Said here because it cannot be seen: the curve carries money the day rows never show, so
+         a figure read off it will not match the month list's balance for that day. -->
+    <p>
+      {{ range.from | date: formats.date }} – {{ range.to | date: formats.date }} · a
+      megtakarításokkal együtt
+    </p>
   </div>
 
   <!-- Only the kinds the range actually holds: a database with nothing projected yet has no
