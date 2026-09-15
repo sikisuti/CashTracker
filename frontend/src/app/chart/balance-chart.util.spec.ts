@@ -1,6 +1,6 @@
 import { DailyBalance } from '../home/daily-balance.model';
 import { Saving } from '../savings/saving.model';
-import { buildChart, nearestPoint, withSavings } from './balance-chart.util';
+import { DayFigure, buildChart, nearestPoint, withSavings } from './balance-chart.util';
 
 describe('buildChart', () => {
   /** Round numbers either way, so the geometry in an expectation is worked out rather than read. */
@@ -11,20 +11,23 @@ describe('buildChart', () => {
   const range = { from: new Date(2026, 0, 1), to: new Date(2026, 0, 11) };
   const today = new Date(2026, 0, 6);
 
-  const balance = (date: string, amount: number, predicted = false): DailyBalance => ({
+  /** A day with nothing put by, which is most of them; the savings have a describe of their own. */
+  const balance = (date: string, amount: number, predicted = false): DayFigure => ({
     date,
     balance: amount,
-    balanceSetManually: false,
+    saved: 0,
     predicted,
-    reviewed: false,
-    unpairedSpend: 0,
   });
 
+  const dayKey = (index: number): string => `2026-01-${String(index + 1).padStart(2, '0')}`;
+
   /** Consecutive days from the range's start, so only the balances have to be written out. */
-  const run = (amounts: number[], predicted = false): DailyBalance[] =>
-    amounts.map((amount, index) =>
-      balance(`2026-01-${String(index + 1).padStart(2, '0')}`, amount, predicted),
-    );
+  const run = (amounts: number[], predicted = false): DayFigure[] =>
+    amounts.map((amount, index) => balance(dayKey(index), amount, predicted));
+
+  /** The same run with a savings figure against each day. */
+  const savedRun = (amounts: number[], saved: number[]): DayFigure[] =>
+    amounts.map((amount, index) => ({ ...balance(dayKey(index), amount), saved: saved[index] }));
 
   it('should spread the days across the range rather than across the days it holds', () => {
     // Three stored days out of eleven: the first sits at the left edge, the last a fifth along,
@@ -133,6 +136,67 @@ describe('buildChart', () => {
     ]);
   });
 
+  it('should draw the savings as a line of their own under the balance', () => {
+    // A balance of 300 holding 100 in savings, rising to 500 holding 200.
+    const chart = buildChart(savedRun([300, 400, 500], [100, 100, 200]), range, today, SIZE)!;
+
+    expect(chart.lines).toHaveLength(1);
+    expect(chart.savingsLines).toHaveLength(1);
+    // A band of 100 .. 500 over a 300-tall plot. The savings take the same x's as the balance
+    // stroke, at the heights the savings alone reach -- always under it, being a part of it.
+    expect(chart.savingsLines[0]).toBe('M 96 318 L 196 318 L 296 243');
+    expect(chart.lines[0].path).toBe('M 96 168 L 196 93 L 296 18');
+  });
+
+  it('should fit both lines in the band, the savings included', () => {
+    const chart = buildChart(savedRun([300, 400, 500], [100, 100, 200]), range, today, SIZE)!;
+
+    // The band has to reach down to the savings, or the second line would be drawn off the plot.
+    expect(chart.valueTicks[0].value).toBeLessThanOrEqual(100);
+    expect(chart.valueTicks.at(-1)!.value).toBeGreaterThanOrEqual(500);
+    expect(chart.points.every((point) => point.savedY <= PLOT.top + PLOT.height)).toBe(true);
+    expect(chart.points.every((point) => point.savedY >= PLOT.top)).toBe(true);
+  });
+
+  /** Settled and predicted mean nothing to a saving, so its line takes one stroke throughout. */
+  it('should draw the savings through the change from settled to predicted', () => {
+    const chart = buildChart(
+      [
+        ...savedRun([300, 400], [100, 100]),
+        { date: '2026-01-03', balance: 500, saved: 100, predicted: true },
+      ],
+      range,
+      today,
+      SIZE,
+    )!;
+
+    expect(chart.lines).toHaveLength(2);
+    expect(chart.savingsLines).toHaveLength(1);
+  });
+
+  it('should break the savings line at a gap, as the balance breaks', () => {
+    const chart = buildChart(
+      [
+        { date: '2026-01-01', balance: 300, saved: 100, predicted: false },
+        { date: '2026-01-02', balance: 400, saved: 100, predicted: false },
+        { date: '2026-01-05', balance: 500, saved: 200, predicted: false },
+      ],
+      range,
+      today,
+      SIZE,
+    )!;
+
+    expect(chart.savingsLines).toHaveLength(2);
+  });
+
+  /** Nothing put by is no second line, and no run of noughts dragging the axis to the floor. */
+  it('should draw no savings line where nothing was put by', () => {
+    const chart = buildChart(run([200_000, 300_000]), range, today, SIZE)!;
+
+    expect(chart.savingsLines).toEqual([]);
+    expect(chart.valueTicks[0].value).toBeGreaterThan(0);
+  });
+
   it('should draw nothing where there is nothing to draw, or nowhere to draw it', () => {
     expect(buildChart([], range, today, SIZE)).toBeNull();
     expect(
@@ -149,10 +213,8 @@ describe('nearestPoint', () => {
     [1, 2, 3].map((day) => ({
       date: `2026-01-0${day}`,
       balance: day * 100,
-      balanceSetManually: false,
+      saved: 0,
       predicted: false,
-      reviewed: false,
-      unpairedSpend: 0,
     })),
     range,
     new Date(2026, 0, 6),
@@ -191,12 +253,21 @@ describe('withSavings', () => {
 
   const days = [day('2026-01-01', 1000), day('2026-01-02', 2000), day('2026-01-03', 3000)];
 
-  const balances = (result: DailyBalance[]): number[] => result.map((one) => one.balance);
+  const balances = (result: DayFigure[]): number[] => result.map((one) => one.balance);
+  const saved = (result: DayFigure[]): number[] => result.map((one) => one.saved);
 
   it('should add what was held that day to the day it was held on', () => {
     expect(balances(withSavings(days, [saving('2026-01-02', null, 500)]))).toEqual([
       1000, 2500, 3500,
     ]);
+  });
+
+  /** The savings are kept apart as well as added in: the chart draws a line of each. */
+  it('should carry the savings alone beside the sum', () => {
+    const result = withSavings(days, [saving('2026-01-02', null, 500)]);
+
+    expect(saved(result)).toEqual([0, 500, 500]);
+    expect(result[1]).toEqual({ date: '2026-01-02', balance: 2500, saved: 500, predicted: false });
   });
 
   /** The end is the first day the amount no longer counts. */
@@ -240,5 +311,6 @@ describe('withSavings', () => {
 
   it('should leave the balances as they are when nothing is saved', () => {
     expect(balances(withSavings(days, []))).toEqual([1000, 2000, 3000]);
+    expect(saved(withSavings(days, []))).toEqual([0, 0, 0]);
   });
 });

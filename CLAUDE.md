@@ -516,10 +516,32 @@ going, and the month list is where a chosen span is read. Like the month list it
 
 **The savings are added to it, and to nothing else.** The page loads `GET /api/savings` beside the
 balances, in one `forkJoin` — a day's figure is the two added, so a curve drawn from whichever
-arrived first would be wrong until the other did — and `withSavings` adds each day's spans to that
-day's balance before anything is drawn. Either request failing fails the load: a curve missing its
-savings is not a smaller answer but a different one. A figure read off the curve therefore will not
-match the month list's balance for that day, which is why the line under the heading says so.
+arrived first would be wrong until the other did — and `withSavings` turns each stored day into a
+`DayFigure` carrying both what was held altogether and the savings alone. Either request failing
+fails the load: a curve missing its savings is not a smaller answer but a different one. A figure
+read off the balance line therefore will not match the month list's balance for that day, which is
+why the line under the heading says so.
+
+**Both figures are drawn, one over the other.** The balance line is the sum, and a second line
+underneath it is the savings alone — the savings being a part of that sum and not a thing beside
+it, the two are read against each other and the gap between them is what the account itself held.
+The savings line has a colour of its own (`--success`) rather than a second style of the balance's,
+and takes one stroke throughout: settled and predicted mean nothing to a saving, which is an amount
+somebody says is held over a span of days rather than an account of what the bank did or a
+projection of what it will do. It still breaks where the record has a gap, as the balance does. A
+range with nothing put by anywhere draws no second line and names none — and, crucially, is not
+made to fit one: the savings only count towards the value band when they are drawn, so a database
+with no savings has exactly the chart it had before. Where they are drawn the band does have to
+hold both, which usually reaches down to nought (the savings being nought before the first span
+begins) and flattens the balance line for it. That is the price of drawing the two against each
+other rather than on two axes that cannot be compared.
+
+The crosshair reads both lines at once — a marker on each, and the readout naming the savings under
+the total ("ebből megtakarítás"), on every day of the line including the ones worth nought, a day
+the savings ran out being exactly what one would look at the second line to find. The readout is
+placed by its own height, which is why that height is a constant in the component rather than a
+number in the template: at the foot of the plot a box measured one line short would have its last
+line clipped.
 
 The geometry is a pure function of the stored days and one measured box
 ([balance-chart.util.ts](frontend/src/app/chart/balance-chart.util.ts)), as the day panel's
@@ -539,7 +561,8 @@ What the drawing says, and why:
   the zero rule drawn whenever the band reaches it. A balance sits in a band a long way from zero,
   and a zero-based axis would flatten a year's movement into a straight line. It is also why
   nothing is filled in under the curve: the area between the line and a floor that is not zero
-  measures nothing.
+  measures nothing. The data it is fitted to includes the savings line wherever one is drawn — see
+  above.
 - **Month labels are dropped a whole stride at a time**, and only at a stride that divides twelve
   (1, 2, 3, 4, 6, 12, then whole years) — which is what keeps the same months named each year, and
   January always among them, however narrow the window.

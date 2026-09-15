@@ -56,6 +56,10 @@
   stroke-dasharray: 5 4;
 }
 
+.legend .key.savings {
+  stroke: var(--success);
+}
+
 .status {
   margin: 0 0 1rem;
   color: var(--text-muted);
@@ -148,6 +152,18 @@
   stroke-dasharray: 5 4;
 }
 
+/* A colour of its own rather than a second style of the balance's: this is a different quantity,
+   not a different account of the same one, and the two are read against each other. Thinner and
+   solid throughout -- a saving is an amount somebody says is held over a span of days, so it is
+   neither settled nor predicted and has no second style to take. */
+.savings-curve {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .crosshair {
   stroke: var(--border-strong);
   stroke-width: 1;
@@ -164,7 +180,13 @@
   opacity: 0.8;
 }
 
-/* Never in the way of the pointer it follows. */
+.marker.savings {
+  fill: var(--success);
+}
+
+/* Never in the way of the pointer it follows. Hung from the plot's top edge by default and from
+   its floor once it drops, which is what `.low` says: pinning the box's own bottom edge there
+   keeps it clear of the month labels underneath however many lines it happens to carry. */
 .readout {
   position: absolute;
   transform: translateX(-50%);
@@ -179,6 +201,10 @@
   pointer-events: none;
 }
 
+.readout.low {
+  transform: translate(-50%, -100%);
+}
+
 /* The figure is what the reader came for; the date only says which figure it is. */
 .readout strong {
   font-size: 0.9375rem;
@@ -188,6 +214,12 @@
 .readout span {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+/* Named in the colour of the line it reads, so the second figure is tied to the second stroke
+   without the readout having to say which is which. */
+.readout .saved {
+  color: var(--success);
 }
 
 .readout .tag {

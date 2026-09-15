@@ -26,6 +26,14 @@
         Előrejelzett egyenleg
       </li>
     }
+    <!-- Last, because it is the part rather than the whole: the two balance strokes above are what
+         was held altogether, and this is how much of that was put by. -->
+    @if (hasSavings()) {
+      <li>
+        <svg class="key savings" viewBox="0 0 24 8" aria-hidden="true"><path d="M1 4h22" /></svg>
+        Megtakarítás
+      </li>
+    }
   </ul>
 </header>
 
@@ -99,6 +107,12 @@
         <text class="today-label" [attr.x]="chart.todayX" [attr.y]="chart.plot.top - 6">Ma</text>
       }
 
+      <!-- Under the balance, and drawn first for that reason: the savings are a part of the figure
+           above them, and the balance is the line one came to read. -->
+      @for (path of chart.savingsLines; track $index) {
+        <path class="savings-curve" [attr.d]="path" />
+      }
+
       @for (line of chart.lines; track $index) {
         <path class="curve" [class.predicted]="line.predicted" [attr.d]="line.path" />
       }
@@ -118,6 +132,10 @@
           [attr.cy]="point.y"
           r="4"
         />
+        <!-- The crosshair reads both lines at once, so both say which point is being read. -->
+        @if (hasSavings()) {
+          <circle class="marker savings" [attr.cx]="point.x" [attr.cy]="point.savedY" r="4" />
+        }
       }
 
       <g class="axis">
@@ -147,14 +165,21 @@
         class="readout"
         [class.low]="readoutAtBottom()"
         [style.left.px]="readoutX()"
-        [style.top.px]="
-          readoutAtBottom() ? chart.plot.top + chart.plot.height - 52 : chart.plot.top
-        "
+        [style.top.px]="readoutTop()"
       >
         <strong>{{
           point.balance | currency: formats.currency : 'symbol' : formats.currencyDigits
         }}</strong>
         <span>{{ point.date | date: formats.date }}</span>
+        <!-- How much of the figure above is money the account never held. Only where a savings
+             line is drawn, and on every day of it, nought included: a day the savings ran out is
+             exactly what one would be looking at the second line to find. -->
+        @if (hasSavings()) {
+          <span class="saved">
+            ebből megtakarítás:
+            {{ point.saved | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+          </span>
+        }
         @if (point.predicted) {
           <span class="tag">előrejelzett</span>
         }
@@ -170,6 +195,10 @@
   @if (hovered(); as point) {
     {{ point.date | date: formats.date }}:
     {{ point.balance | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+    @if (hasSavings()) {
+      , ebből megtakarítás
+      {{ point.saved | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+    }
     @if (point.predicted) {
       , előrejelzett
     }

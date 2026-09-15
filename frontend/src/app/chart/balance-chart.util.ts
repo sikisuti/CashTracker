@@ -27,6 +27,23 @@ export interface Plot {
 }
 
 /**
+ * One day as the chart draws it: what was held altogether, and how much of that was put by.
+ *
+ * <p>Two figures rather than one because two lines are drawn -- the savings are a part of the
+ * balance, not a thing beside it, so the balance line is the sum and the savings line says how much
+ * of that sum is money the account never held.
+ */
+export interface DayFigure {
+  /** ISO `YYYY-MM-DD`, as day rows are keyed everywhere else. */
+  date: string;
+  /** The stored balance plus the day's savings: everything held that day. */
+  balance: number;
+  /** The savings alone, nought on a day no span covers. */
+  saved: number;
+  predicted: boolean;
+}
+
+/**
  * One unbroken stroke of the curve. The days are split into runs so that neither a gap in the
  * record nor the change from settled to predicted is drawn through: a run covers consecutive days
  * of one kind and nothing else.
@@ -55,10 +72,15 @@ export interface ChartPoint {
   /** ISO `YYYY-MM-DD`, as day rows are keyed everywhere else. */
   key: string;
   date: Date;
+  /** Everything held that day: the stored balance plus the savings. */
   balance: number;
+  /** The savings alone -- what the line under the balance is drawn from. */
+  saved: number;
   predicted: boolean;
   x: number;
   y: number;
+  /** y of the savings alone, on the same axis as `y`. */
+  savedY: number;
 }
 
 export interface BalanceChart {
@@ -67,6 +89,11 @@ export interface BalanceChart {
   height: number;
   plot: Plot;
   lines: ChartLine[];
+  /**
+   * The savings line, as `d` strings -- empty when the range holds no savings at all, which is
+   * what keeps a database with none from carrying a flat rule along its floor.
+   */
+  savingsLines: string[];
   valueTicks: ValueTick[];
   monthTicks: MonthTick[];
   /** Every plotted day, in date order -- what `nearestPoint` searches. */
@@ -113,15 +140,15 @@ export function dayOffset(from: Date, date: Date): number {
 }
 
 /**
- * The balances with each day's savings added to it: what was actually held that day, rather than
- * only what the bank account held.
+ * Each stored balance as a day the chart can draw: the figure with that day's savings added, and
+ * the savings on their own.
  *
  * <p>Savings are money kept outside the account the rest of the app tracks, so no transaction ever
  * books them and they reach no stored balance. Only the curve adds them -- the month list is an
  * account of the account, where a figure nothing was booked for would not belong.
  *
- * <p>A day carries the sum of every span covering it, which is nought when no span does: a gap
- * between two savings is a day nothing was put by, not a day to carry the figure before it
+ * <p>A day's savings are the sum of every span covering it, which is nought when no span does: a
+ * gap between two savings is a day nothing was put by, not a day to carry the figure before it
  * forward. Several at once (a bond beside a deposit) are several spans, and add up.
  *
  * <p>Both ends are compared as text, which for `YYYY-MM-DD` is comparing as dates -- and the end
@@ -130,15 +157,17 @@ export function dayOffset(from: Date, date: Date): number {
 export function withSavings(
   balances: readonly DailyBalance[],
   savings: readonly Saving[],
-): DailyBalance[] {
-  if (savings.length === 0) {
-    return [...balances];
-  }
+): DayFigure[] {
+  return balances.map((balance) => {
+    const saved = savedOn(savings, balance.date);
 
-  return balances.map((balance) => ({
-    ...balance,
-    balance: balance.balance + savedOn(savings, balance.date),
-  }));
+    return {
+      date: balance.date,
+      balance: balance.balance + saved,
+      saved,
+      predicted: balance.predicted,
+    };
+  });
 }
 
 /** What every span covering `key` is worth, added up. */
@@ -154,14 +183,14 @@ function savedOn(savings: readonly Saving[], key: string): number {
 }
 
 /**
- * Everything drawn for `balances` over `range` inside a box of `size`. Null when there is nothing
+ * Everything drawn for `figures` over `range` inside a box of `size`. Null when there is nothing
  * to draw or nowhere to draw it: no stored balance in the range, a range not even a day long, or a
  * box with no room left once the gutters are taken out of it.
  *
- * <p>`balances` is expected in date order, which is the order the API answers in.
+ * <p>`figures` is expected in date order, which is the order the API answers in.
  */
 export function buildChart(
-  balances: readonly DailyBalance[],
+  figures: readonly DayFigure[],
   range: DateRange,
   today: Date,
   size: Size,
@@ -174,26 +203,31 @@ export function buildChart(
   };
 
   const span = dayOffset(range.from, range.to);
-  if (balances.length === 0 || span < 1 || plot.width < MIN_PLOT || plot.height < MIN_PLOT) {
+  if (figures.length === 0 || span < 1 || plot.width < MIN_PLOT || plot.height < MIN_PLOT) {
     return null;
   }
 
-  const band = valueBand(balances);
+  // Nothing put by anywhere in the range: no second line to draw, and no reason to let a series of
+  // noughts drag the axis down to a floor the balance never goes near.
+  const anySaved = figures.some((figure) => figure.saved !== 0);
+  const band = valueBand(figures, anySaved);
   const x = (date: Date): number =>
     round(plot.left + (dayOffset(range.from, date) / span) * plot.width);
   const y = (value: number): number =>
     round(plot.top + ((band.high - value) / (band.high - band.low)) * plot.height);
 
-  const points = balances.map<ChartPoint>((balance) => {
-    const date = parseKey(balance.date);
+  const points = figures.map<ChartPoint>((figure) => {
+    const date = parseKey(figure.date);
 
     return {
-      key: balance.date,
+      key: figure.date,
       date,
-      balance: balance.balance,
-      predicted: balance.predicted,
+      balance: figure.balance,
+      saved: figure.saved,
+      predicted: figure.predicted,
       x: x(date),
-      y: y(balance.balance),
+      y: y(figure.balance),
+      savedY: y(figure.saved),
     };
   });
 
@@ -205,6 +239,7 @@ export function buildChart(
     plot,
     points,
     lines: buildLines(points),
+    savingsLines: anySaved ? buildSavingsLines(points) : [],
     valueTicks: buildValueTicks(band, y),
     monthTicks: buildMonthTicks(range, plot, x),
     todayX: todayOffset >= 0 && todayOffset <= span ? x(today) : null,
@@ -256,13 +291,25 @@ interface ValueBand {
  * zero rule is drawn whenever the band does reach it, so where the floor lies is never left to be
  * guessed at. It is also why nothing is filled in under the curve: the area between the line and a
  * floor that is not zero measures nothing.
+ *
+ * <p>Both lines have to fit in it, so the savings count towards the band whenever any are drawn --
+ * a line the axis leaves off the plot would be worse than no line. That does usually reach down to
+ * nought, the savings being nought before the first span begins, and the balance curve is flatter
+ * for it: the price of drawing the two against each other rather than on axes that cannot be
+ * compared.
+ *
+ * @param withSaved whether the savings are drawn, and so have to fit
  */
-function valueBand(balances: readonly DailyBalance[]): ValueBand {
+function valueBand(figures: readonly DayFigure[], withSaved: boolean): ValueBand {
   let lowest = Infinity;
   let highest = -Infinity;
-  for (const { balance } of balances) {
+  for (const { balance, saved } of figures) {
     lowest = Math.min(lowest, balance);
     highest = Math.max(highest, balance);
+    if (withSaved) {
+      lowest = Math.min(lowest, saved);
+      highest = Math.max(highest, saved);
+    }
   }
 
   // A run of identical balances still needs a band to sit in, and its own magnitude is the only
@@ -348,7 +395,7 @@ function buildLines(points: readonly ChartPoint[]): ChartLine[] {
 
   const close = (): void => {
     if (run.length > 0) {
-      lines.push({ path: polyline(run), predicted });
+      lines.push({ path: polyline(run, balanceY), predicted });
     }
   };
 
@@ -372,15 +419,50 @@ function buildLines(points: readonly ChartPoint[]): ChartLine[] {
   return lines;
 }
 
-function polyline(run: readonly ChartPoint[]): string {
+/**
+ * The savings line, split into unbroken strokes the same way the balance is -- but only where the
+ * record has a gap. Settled and predicted mean nothing to it: a saving is an amount somebody says
+ * is being held over a span of days, neither an account of what the bank did nor a projection of
+ * what it will do, so the line is one kind of stroke throughout.
+ */
+function buildSavingsLines(points: readonly ChartPoint[]): string[] {
+  const lines: string[] = [];
+  let run: ChartPoint[] = [];
+
+  const close = (): void => {
+    if (run.length > 0) {
+      lines.push(polyline(run, savedY));
+    }
+  };
+
+  for (const point of points) {
+    const previous = run.at(-1);
+    if (previous && dayOffset(previous.date, point.date) !== 1) {
+      close();
+      run = [];
+    }
+
+    run.push(point);
+  }
+
+  close();
+
+  return lines;
+}
+
+const balanceY = (point: ChartPoint): number => point.y;
+const savedY = (point: ChartPoint): number => point.savedY;
+
+/** A run as an SVG polyline, drawn at whichever of the point's two heights `y` reads. */
+function polyline(run: readonly ChartPoint[], y: (point: ChartPoint) => number): string {
   const [first, ...rest] = run;
-  const head = `M ${first.x} ${first.y}`;
+  const head = `M ${first.x} ${y(first)}`;
 
   // A run of one is drawn as a line to itself: under a round cap that is a dot, which is the only
   // way a day standing alone between two gaps shows at all.
   return rest.length === 0
-    ? `${head} L ${first.x} ${first.y}`
-    : `${head} ${rest.map((point) => `L ${point.x} ${point.y}`).join(' ')}`;
+    ? `${head} L ${first.x} ${y(first)}`
+    : `${head} ${rest.map((point) => `L ${point.x} ${y(point)}`).join(' ')}`;
 }
 
 /** Local midnight of an ISO `YYYY-MM-DD`. `new Date(key)` reads it as UTC and shifts the day. */

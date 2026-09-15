@@ -74,6 +74,9 @@ describe('BalanceChartComponent', () => {
   const curves = (fixture: ComponentFixture<BalanceChartComponent>): SVGPathElement[] =>
     Array.from(fixture.nativeElement.querySelectorAll('.curve'));
 
+  const savingsCurves = (fixture: ComponentFixture<BalanceChartComponent>): SVGPathElement[] =>
+    Array.from(fixture.nativeElement.querySelectorAll('.savings-curve'));
+
   const readout = (fixture: ComponentFixture<BalanceChartComponent>): HTMLElement | null =>
     fixture.nativeElement.querySelector('.readout');
 
@@ -245,6 +248,35 @@ describe('BalanceChartComponent', () => {
     press(fixture, 'End');
 
     expect(readout(fixture)!.textContent).toContain(`100${NBSP}000${NBSP}Ft`);
+  });
+
+  it('should draw the savings as a line of their own, and name it', () => {
+    const fixture = render(
+      [balanceOn(-1), balanceOn(0)],
+      [saving({ from: dayKey(-10), to: null })],
+    );
+
+    expect(savingsCurves(fixture)).toHaveLength(1);
+    expect(fixture.nativeElement.textContent).toContain('Megtakarítás');
+  });
+
+  it('should draw no savings line, and name none, where nothing was put by', () => {
+    const fixture = render([balanceOn(-1), balanceOn(0)]);
+
+    expect(savingsCurves(fixture)).toHaveLength(0);
+    expect(fixture.nativeElement.textContent).not.toContain('Megtakarítás');
+  });
+
+  /** The balance is the sum; the reading says how much of it is money the account never held. */
+  it('should read both figures at once', () => {
+    const fixture = render([balanceOn(0)], [saving({ from: dayKey(-10), to: null })]);
+
+    press(fixture, 'End');
+
+    expect(readout(fixture)!.textContent).toContain(`600${NBSP}000${NBSP}Ft`);
+    expect(readout(fixture)!.querySelector('.saved')!.textContent).toContain(
+      `500${NBSP}000${NBSP}Ft`,
+    );
   });
 
   it('should fail the load when the savings cannot be read', () => {

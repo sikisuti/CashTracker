@@ -11,7 +11,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { forkJoin } from 'rxjs';
-import { DailyBalance } from '../home/daily-balance.model';
 import { DailyBalanceService } from '../home/daily-balance.service';
 import { toDateKey } from '../home/month.util';
 import { FORMATS, LOCALE } from '../locale';
@@ -21,6 +20,7 @@ import {
   BalanceChart,
   ChartPoint,
   DateRange,
+  DayFigure,
   Size,
   buildChart,
   nearestPoint,
@@ -63,8 +63,8 @@ export class BalanceChartComponent {
     to: new Date(this.today.getFullYear() + YEARS, this.today.getMonth(), this.today.getDate()),
   };
 
-  /** The stored balances with each day's savings already added -- see `withSavings`. */
-  private readonly balances = signal<readonly DailyBalance[]>([]);
+  /** The stored days, each already carrying its savings and their sum -- see `withSavings`. */
+  private readonly figures = signal<readonly DayFigure[]>([]);
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
 
@@ -72,16 +72,17 @@ export class BalanceChartComponent {
   private readonly size = signal<Size>(FALLBACK_SIZE);
 
   protected readonly chart = computed(() =>
-    buildChart(this.balances(), this.range, this.today, this.size()),
+    buildChart(this.figures(), this.range, this.today, this.size()),
   );
 
-  /** Whichever of the two kinds the range actually holds -- a legend names no absent one. */
+  /** Whichever of the kinds the range actually holds -- a legend names no absent one. */
   protected readonly hasSettled = computed(
     () => this.chart()?.lines.some((line) => !line.predicted) ?? false,
   );
   protected readonly hasPredicted = computed(
     () => this.chart()?.lines.some((line) => line.predicted) ?? false,
   );
+  protected readonly hasSavings = computed(() => (this.chart()?.savingsLines.length ?? 0) > 0);
 
   /**
    * The day the crosshair is reading, held by key rather than as a point: the points are rebuilt
@@ -127,11 +128,30 @@ export class BalanceChartComponent {
     return !!chart && !!point && point.y < chart.plot.top + chart.plot.height / 2;
   });
 
-  /** What the chart is, for a reader who is not looking at it. */
+  /**
+   * The edge of the plot the readout is hung from: its top while it sits at the top, its foot when
+   * it has dropped. Which of its own edges is pinned there is the stylesheet's to say -- a dropped
+   * readout is lifted by its own height, so however many lines it is carrying (the savings, the
+   * projected tag) it ends on the plot's floor rather than over the month labels beneath it.
+   */
+  protected readonly readoutTop = computed(() => {
+    const chart = this.chart();
+    if (!chart) {
+      return 0;
+    }
+
+    return this.readoutAtBottom() ? chart.plot.top + chart.plot.height : chart.plot.top;
+  });
+
+  /**
+   * What the chart is, for a reader who is not looking at it. The second line is named only when
+   * it is drawn: with no savings stored there is nothing to go looking for.
+   */
   protected readonly summary = computed(
     () =>
       `Napi egyenlegek görbéje ${formatDate(this.range.from, FORMATS.date, LOCALE)} és ` +
-      `${formatDate(this.range.to, FORMATS.date, LOCALE)} között, a megtakarításokkal együtt.`,
+      `${formatDate(this.range.to, FORMATS.date, LOCALE)} között, a megtakarításokkal együtt.` +
+      (this.hasSavings() ? ' A megtakarítások külön vonalon is szerepelnek.' : ''),
   );
 
   constructor() {
@@ -163,7 +183,7 @@ export class BalanceChartComponent {
       savings: this.savingService.getAll(),
     }).subscribe({
       next: ({ balances, savings }) => {
-        this.balances.set(withSavings(balances, savings));
+        this.figures.set(withSavings(balances, savings));
         this.loading.set(false);
       },
       error: () => {
