@@ -91,6 +91,23 @@ describe('BalanceChartComponent', () => {
     fixture.detectChanges();
   };
 
+  /** One turn of the wheel over the plot; answers whether the chart took the gesture. */
+  const wheel = (fixture: ComponentFixture<BalanceChartComponent>, deltaY: number): boolean => {
+    const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+    fixture.nativeElement.querySelector('.plot-box').dispatchEvent(event);
+    fixture.detectChanges();
+
+    return event.defaultPrevented;
+  };
+
+  const valueLabels = (fixture: ComponentFixture<BalanceChartComponent>): string[] =>
+    Array.from(fixture.nativeElement.querySelectorAll('.value-label')).map((label) =>
+      (label as SVGTextElement).textContent!.trim(),
+    );
+
+  const thumbTop = (fixture: ComponentFixture<BalanceChartComponent>): number =>
+    Number(fixture.nativeElement.querySelector('.scrollbar .thumb').getAttribute('y'));
+
   it('should ask for a year either side of today', () => {
     const fixture = TestBed.createComponent(BalanceChartComponent);
     fixture.detectChanges();
@@ -187,6 +204,69 @@ describe('BalanceChartComponent', () => {
     press(fixture, 'End');
 
     expect(readout(fixture)!.textContent).toContain('előrejelzett');
+  });
+
+  describe('the value axis', () => {
+    /** A day ahead worth 1 500 000, which opens the view on 1 200 000 .. 1 500 000. */
+    const tall = (): ComponentFixture<BalanceChartComponent> =>
+      render([balanceOn(0, { balance: 1_400_000 }), balanceOn(1, { balance: 1_500_000 })]);
+
+    it('should open a margin under the lowest day still to come', () => {
+      expect(valueLabels(tall())).toEqual([
+        `1${NBSP}200${NBSP}000${NBSP}Ft`,
+        `1${NBSP}300${NBSP}000${NBSP}Ft`,
+        `1${NBSP}400${NBSP}000${NBSP}Ft`,
+        `1${NBSP}500${NBSP}000${NBSP}Ft`,
+      ]);
+    });
+
+    it('should scroll down to nought and no further', () => {
+      const fixture = tall();
+
+      expect(wheel(fixture, 4000)).toBe(true);
+      // The lines run up the axis, so the first of them is the foot of the shown band.
+      expect(valueLabels(fixture)[0]).toBe(`0${NBSP}Ft`);
+      // Nought is the floor: the wheel has nothing left to take, so the page may have the gesture.
+      expect(wheel(fixture, 4000)).toBe(false);
+      expect(valueLabels(fixture).at(-1)).toBe(`300${NBSP}000${NBSP}Ft`);
+    });
+
+    it('should not scroll above the band it opened on', () => {
+      const fixture = tall();
+      const before = valueLabels(fixture);
+
+      expect(wheel(fixture, -4000)).toBe(false);
+      expect(valueLabels(fixture)).toEqual(before);
+    });
+
+    it('should move the view by a gridline on the up and down arrows', () => {
+      const fixture = tall();
+
+      press(fixture, 'ArrowDown');
+
+      expect(valueLabels(fixture)[0]).toBe(`1${NBSP}100${NBSP}000${NBSP}Ft`);
+
+      press(fixture, 'ArrowUp');
+
+      expect(valueLabels(fixture)[0]).toBe(`1${NBSP}200${NBSP}000${NBSP}Ft`);
+    });
+
+    it('should say where the shown band sits in what can be scrolled to', () => {
+      const fixture = tall();
+      const top = thumbTop(fixture);
+
+      wheel(fixture, 4000);
+
+      expect(thumbTop(fixture)).toBeGreaterThan(top);
+    });
+
+    /** A view that already reaches under nought has the whole axis on show. */
+    it('should offer no scroll bar where there is nothing to scroll', () => {
+      const fixture = render([balanceOn(0), balanceOn(1)]);
+
+      expect(fixture.nativeElement.querySelector('.scrollbar')).toBeNull();
+      expect(wheel(fixture, 4000)).toBe(false);
+    });
   });
 
   it('should load again when data changes underneath it', () => {

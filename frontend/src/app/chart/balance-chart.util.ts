@@ -5,6 +5,7 @@
  */
 
 import { DailyBalance } from '../home/daily-balance.model';
+import { toDateKey } from '../home/month.util';
 import { Saving } from '../savings/saving.model';
 
 /** Inclusive first and last day the x axis spans, whether or not either has a stored balance. */
@@ -54,10 +55,48 @@ export interface ChartLine {
   predicted: boolean;
 }
 
-/** One horizontal gridline, at a round figure the axis labels. */
+/**
+ * The band of values the plot shows: what its floor and its top are worth. It is a window onto a
+ * taller range rather than the whole of it -- see `initialValueWindow` and `maxScroll`.
+ */
+export interface ValueWindow {
+  low: number;
+  high: number;
+}
+
+/**
+ * The band on show, and the band the view opened on. The second is not merely the first before it
+ * was scrolled: it is what the scrolling is bounded by, since the view may be taken down to nought
+ * but never above the top it opened at.
+ */
+export interface ChartView {
+  window: ValueWindow;
+  initial: ValueWindow;
+}
+
+/**
+ * One horizontal gridline. A major one is every million and carries a figure; a minor one is every
+ * hundred thousand and usually does not -- see `buildValueTicks`.
+ */
 export interface ValueTick {
   value: number;
   y: number;
+  major: boolean;
+  labelled: boolean;
+}
+
+/**
+ * Where the shown band sits within everything that can be scrolled to, as a bar to be drawn down
+ * the right of the plot. Null when the whole range is on show and there is nothing to scroll.
+ */
+export interface ScrollBar {
+  /** Left edge of the bar, in the gutter right of the plot. */
+  x: number;
+  width: number;
+  top: number;
+  height: number;
+  thumbTop: number;
+  thumbHeight: number;
 }
 
 /** One month boundary along the bottom; only some carry a label -- see `buildMonthTicks`. */
@@ -102,6 +141,8 @@ export interface BalanceChart {
   todayX: number | null;
   /** y of the zero rule, or null when the plotted band does not reach zero. */
   zeroY: number | null;
+  /** How far down the scrollable range the shown band sits, or null when it is all of it. */
+  scrollBar: ScrollBar | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -112,8 +153,31 @@ const MARGIN = { top: 18, right: 18, bottom: 30, left: 96 } as const;
 /** Under this the box is too small to draw anything readable in, so nothing is drawn. */
 const MIN_PLOT = 80;
 
-/** How many gridlines to aim for; the round step coming nearest that decides the real count. */
-const TARGET_VALUE_TICKS = 5;
+/**
+ * The grid's two steps: a labelled line every million, a fainter one every hundred thousand. Fixed
+ * figures rather than ones fitted to the data, so that the gridlines mean the same thing wherever
+ * the view is scrolled to and whatever the days happen to be worth -- the height of a million is
+ * then a height one can carry from one reading to the next.
+ */
+const MAJOR_STEP = 1_000_000;
+
+const MINOR_STEP = 100_000;
+
+/** Under this the minor lines are closer together than they are readable, so only majors are drawn. */
+const MIN_MINOR_GAP = 6;
+
+/** Under this only the majors carry a figure; above it every drawn line does. */
+const MIN_VALUE_LABEL_GAP = 24;
+
+/** How far under the lowest day it has to show the view opens, and what either end is rounded to. */
+const FUTURE_HEADROOM = 300_000;
+const LOW_ROUNDING = 10_000;
+const HIGH_ROUNDING = 100_000;
+
+/** The scroll bar down the right of the plot: its width, its inset from the plot, its least thumb. */
+const SCROLLBAR_WIDTH = 4;
+const SCROLLBAR_INSET = 5;
+const MIN_THUMB = 24;
 
 /**
  * Narrowest gap two month labels may stand at before every other one is dropped. Wider than a
@@ -188,12 +252,16 @@ function savedOn(savings: readonly Saving[], key: string): number {
  * box with no room left once the gutters are taken out of it.
  *
  * <p>`figures` is expected in date order, which is the order the API answers in.
+ *
+ * <p>`view` says which band of values the plot covers; it is the caller's because it moves as the
+ * chart is scrolled, while everything else here is a function of the data and the box.
  */
 export function buildChart(
   figures: readonly DayFigure[],
   range: DateRange,
   today: Date,
   size: Size,
+  view: ChartView,
 ): BalanceChart | null {
   const plot: Plot = {
     left: MARGIN.left,
@@ -207,14 +275,15 @@ export function buildChart(
     return null;
   }
 
-  // Nothing put by anywhere in the range: no second line to draw, and no reason to let a series of
-  // noughts drag the axis down to a floor the balance never goes near.
+  // Nothing put by anywhere in the range: no second line to draw.
   const anySaved = figures.some((figure) => figure.saved !== 0);
-  const band = valueBand(figures, anySaved);
+  const { window } = view;
   const x = (date: Date): number =>
     round(plot.left + (dayOffset(range.from, date) / span) * plot.width);
+  // A day outside the shown band lands outside the plot, which is what scrolling is for; the
+  // drawing is clipped to the plot rather than the band being stretched to hold everything.
   const y = (value: number): number =>
-    round(plot.top + ((band.high - value) / (band.high - band.low)) * plot.height);
+    round(plot.top + ((window.high - value) / (window.high - window.low)) * plot.height);
 
   const points = figures.map<ChartPoint>((figure) => {
     const date = parseKey(figure.date);
@@ -240,10 +309,11 @@ export function buildChart(
     points,
     lines: buildLines(points),
     savingsLines: anySaved ? buildSavingsLines(points) : [],
-    valueTicks: buildValueTicks(band, y),
+    valueTicks: buildValueTicks(window, plot, y),
     monthTicks: buildMonthTicks(range, plot, x),
     todayX: todayOffset >= 0 && todayOffset <= span ? x(today) : null,
-    zeroY: band.low <= 0 && band.high >= 0 ? y(0) : null,
+    zeroY: window.low <= 0 && window.high >= 0 ? y(0) : null,
+    scrollBar: buildScrollBar(view, plot),
   };
 }
 
@@ -275,72 +345,147 @@ export function nearestPoint(chart: BalanceChart, x: number): ChartPoint | null 
   return before && x - before.x < after.x - x ? before : after;
 }
 
-interface ValueBand {
-  low: number;
-  high: number;
-  step: number;
+/**
+ * The band the view opens on: from the lowest day still to come, less a margin of
+ * {@link FUTURE_HEADROOM} rounded down to the nearest ten thousand, up to the highest day still to
+ * come rounded up to the nearest hundred thousand. Null for a range holding no day at all.
+ *
+ * <p>It is the days **ahead** that decide it, not the whole range, because that is what the curve
+ * is opened to find out: what the balance is about to do, drawn large enough to read a month's
+ * movement in. The year behind is drawn on the same axis and is generally further from it, which is
+ * exactly what scrolling is for -- a band fitted to a year and a half of history would flatten the
+ * part one came to look at. A range with nothing ahead of today (a database not yet projected) has
+ * no future days to measure, so it falls back to every day it does hold rather than showing
+ * nothing.
+ *
+ * <p>The figure measured is what is drawn -- the balance with that day's savings in it -- since a
+ * band worked out from anything else would be a band the line can leave.
+ *
+ * <p>The headroom is what keeps the low end a true floor: it is unrounded spending that carries a
+ * projection down, so the view leaves room under the lowest day for the days to come to fall into
+ * without the whole curve having to be re-framed.
+ */
+export function initialValueWindow(figures: readonly DayFigure[], today: Date): ValueWindow | null {
+  const key = toDateKey(today);
+  const ahead = figures.filter((figure) => figure.date > key);
+  const measured = ahead.length > 0 ? ahead : figures;
+  if (measured.length === 0) {
+    return null;
+  }
+
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const { balance } of measured) {
+    lowest = Math.min(lowest, balance);
+    highest = Math.max(highest, balance);
+  }
+
+  // The headroom is wider than either rounding, so the two ends cannot meet however flat the days
+  // are: there is always a band left to draw in.
+  return {
+    low: Math.floor((lowest - FUTURE_HEADROOM) / LOW_ROUNDING) * LOW_ROUNDING,
+    high: Math.ceil(highest / HIGH_ROUNDING) * HIGH_ROUNDING,
+  };
 }
 
 /**
- * The band of values the y axis covers, rounded out to whole steps so that every gridline lands on
- * a figure worth printing.
- *
- * <p>It is fitted to the data rather than started at zero, and deliberately: an account's balance
- * sits in a band a long way from zero, so a zero-based axis would flatten a year's movement into a
- * straight line and lose the one thing a curve is drawn for. Every gridline is labelled and the
- * zero rule is drawn whenever the band does reach it, so where the floor lies is never left to be
- * guessed at. It is also why nothing is filled in under the curve: the area between the line and a
- * floor that is not zero measures nothing.
- *
- * <p>Both lines have to fit in it, so the savings count towards the band whenever any are drawn --
- * a line the axis leaves off the plot would be worse than no line. That does usually reach down to
- * nought, the savings being nought before the first span begins, and the balance curve is flatter
- * for it: the price of drawing the two against each other rather than on axes that cannot be
- * compared.
- *
- * @param withSaved whether the savings are drawn, and so have to fit
+ * The lowest figure the view may be scrolled down to. Nought, which is the floor the balance is
+ * read against and the one place worth stopping at -- unless the view already opened under it, when
+ * it is the view's own foot: what is on screen from the start is never scrolled out of reach.
  */
-function valueBand(figures: readonly DayFigure[], withSaved: boolean): ValueBand {
-  let lowest = Infinity;
-  let highest = -Infinity;
-  for (const { balance, saved } of figures) {
-    lowest = Math.min(lowest, balance);
-    highest = Math.max(highest, balance);
-    if (withSaved) {
-      lowest = Math.min(lowest, saved);
-      highest = Math.max(highest, saved);
-    }
+export function scrollFloor(initial: ValueWindow): number {
+  return Math.min(0, initial.low);
+}
+
+/**
+ * How far below the band it opened on the view may be taken, in forints. Scrolling up past that
+ * band is not offered at all: its top is the highest day the curve reaches, so there is nothing
+ * above it to see.
+ */
+export function maxScroll(initial: ValueWindow): number {
+  return initial.low - scrollFloor(initial);
+}
+
+/**
+ * What one press of an arrow key moves the view by: a tenth of the band on show, taken to the
+ * nearest gridline, and never less than one of them.
+ *
+ * <p>A tenth rather than a gridline outright because the band is as tall as the figures make it: a
+ * hundred thousand is a third of a short band and a fiftieth of a deep one, and a key that covers a
+ * screen in ten presses on either is the one worth having. Landing on a gridline is what keeps the
+ * figures down the axis round while it moves.
+ */
+export function keyScrollStep(window: ValueWindow): number {
+  const tenth = (window.high - window.low) / 10;
+
+  return Math.max(Math.round(tenth / MINOR_STEP) * MINOR_STEP, MINOR_STEP);
+}
+
+/** The band on show once `scrolledBy` forints of scrolling are taken off the one it opened on. */
+export function scrolledWindow(initial: ValueWindow, scrolledBy: number): ValueWindow {
+  const offset = Math.min(Math.max(scrolledBy, 0), maxScroll(initial));
+
+  return { low: initial.low - offset, high: initial.high - offset };
+}
+
+/**
+ * The gridlines across the shown band: one every hundred thousand, every tenth of them -- the whole
+ * millions -- a major line carrying a figure.
+ *
+ * <p>Both steps are fixed rather than fitted to the data (see {@link MAJOR_STEP}), so on a tall
+ * band the minor lines can come closer together than they can be told apart, and their figures
+ * closer still. Either is dropped where there is no room for it, the majors outlasting the minors:
+ * a grid too fine to read is worse than a coarser one, and a figure is worth more room than a line.
+ */
+function buildValueTicks(
+  window: ValueWindow,
+  plot: Plot,
+  y: (value: number) => number,
+): ValueTick[] {
+  const span = window.high - window.low;
+  const minorGap = (MINOR_STEP / span) * plot.height;
+  const step = minorGap >= MIN_MINOR_GAP ? MINOR_STEP : MAJOR_STEP;
+  const labelEvery = minorGap >= MIN_VALUE_LABEL_GAP ? step : MAJOR_STEP;
+
+  const ticks: ValueTick[] = [];
+  // Every figure in play is a whole multiple of ten thousand, so stepping cannot drift off them.
+  for (let value = Math.ceil(window.low / step) * step; value <= window.high; value += step) {
+    ticks.push({
+      value,
+      y: y(value),
+      major: value % MAJOR_STEP === 0,
+      labelled: value % labelEvery === 0,
+    });
   }
 
-  // A run of identical balances still needs a band to sit in, and its own magnitude is the only
-  // thing there is to scale that band by.
-  const spread = highest - lowest || Math.abs(highest) || 1;
-  const step = niceStep(spread / TARGET_VALUE_TICKS);
-  const low = Math.floor(lowest / step) * step;
-  const high = Math.ceil(highest / step) * step;
-
-  return low === high ? { low: low - step, high: high + step, step } : { low, high, step };
+  return ticks;
 }
 
-/** The 1 / 2 / 5 / 10 multiple of a power of ten nearest above `rough`. */
-function niceStep(rough: number): number {
-  const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const normalised = rough / magnitude;
-  const factor = normalised <= 1 ? 1 : normalised <= 2 ? 2 : normalised <= 5 ? 5 : 10;
+/**
+ * Where the shown band sits in everything that can be scrolled to. Null when the two are the same
+ * band: a bar saying the whole of it is on show is a bar saying nothing.
+ */
+function buildScrollBar(view: ChartView, plot: Plot): ScrollBar | null {
+  const floor = scrollFloor(view.initial);
+  const total = view.initial.high - floor;
+  const shown = view.window.high - view.window.low;
+  if (total <= shown) {
+    return null;
+  }
 
-  return factor * magnitude;
-}
+  // A thumb given its true share of the bar can come out a couple of pixels tall on a deep range;
+  // a floor under it costs the travel a little accuracy and keeps it something one can see.
+  const thumbHeight = Math.max(round((shown / total) * plot.height), MIN_THUMB);
+  const scrolled = (view.initial.high - view.window.high) / (total - shown);
 
-function buildValueTicks(band: ValueBand, y: (value: number) => number): ValueTick[] {
-  // Counted out rather than accumulated, so that a fractional step cannot drift off the round
-  // figures the band was rounded to.
-  const count = Math.round((band.high - band.low) / band.step);
-
-  return Array.from({ length: count + 1 }, (_, index) => {
-    const value = band.low + index * band.step;
-
-    return { value, y: y(value) };
-  });
+  return {
+    x: plot.left + plot.width + SCROLLBAR_INSET,
+    width: SCROLLBAR_WIDTH,
+    top: plot.top,
+    height: plot.height,
+    thumbTop: round(plot.top + scrolled * (plot.height - thumbHeight)),
+    thumbHeight,
+  };
 }
 
 /**

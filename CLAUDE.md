@@ -529,12 +529,10 @@ The savings line has a colour of its own (`--success`) rather than a second styl
 and takes one stroke throughout: settled and predicted mean nothing to a saving, which is an amount
 somebody says is held over a span of days rather than an account of what the bank did or a
 projection of what it will do. It still breaks where the record has a gap, as the balance does. A
-range with nothing put by anywhere draws no second line and names none — and, crucially, is not
-made to fit one: the savings only count towards the value band when they are drawn, so a database
-with no savings has exactly the chart it had before. Where they are drawn the band does have to
-hold both, which usually reaches down to nought (the savings being nought before the first span
-begins) and flattens the balance line for it. That is the price of drawing the two against each
-other rather than on two axes that cannot be compared.
+range with nothing put by anywhere draws no second line and names none — and neither line is made
+to fit the other: the axis holds the band described below and is scrolled down to whatever falls
+under it, so the savings (usually a long way under the balance) are read by scrolling to them
+rather than by flattening the balance line to fit them both on screen at once.
 
 The crosshair reads both lines at once — a marker on each, and the readout naming the savings under
 the total ("ebből megtakarítás"), on every day of the line including the ones worth nought, a day
@@ -557,19 +555,39 @@ What the drawing says, and why:
   meet on the settled run's last point, so the change reads as a change of stroke and not as a
   missing day. A day standing alone between two gaps is a line to itself, which under a round cap
   is a dot.
-- **The value axis is fitted to the data, not started at zero**, with every gridline labelled and
-  the zero rule drawn whenever the band reaches it. A balance sits in a band a long way from zero,
-  and a zero-based axis would flatten a year's movement into a straight line. It is also why
-  nothing is filled in under the curve: the area between the line and a floor that is not zero
-  measures nothing. The data it is fitted to includes the savings line wherever one is drawn — see
-  above.
+- **The value axis is a window onto the figures, not a band fitted to them.** It opens on the days
+  **still to come** — from the lowest of them less 300 000 rounded down to the ten thousand, up to
+  the highest rounded up to the hundred thousand — because what the curve is opened to find out is
+  what the balance is about to do, drawn large enough to read a month's movement in. The year behind
+  is drawn on the same axis and is generally nowhere near it, which is what the scrolling is for: a
+  band fitted to a year and a half at once would flatten the part one came to look at, and a
+  zero-based one would flatten all of it. (A range with nothing ahead of today — a database not yet
+  projected — is framed by every day it does hold instead.) It is also why nothing is filled in
+  under the curve: the area between the line and a floor that is not zero measures nothing.
+- **The window scrolls down to nought and back, and no further either way.** Down, because nought is
+  the floor a balance is read against and the one place worth stopping at; up, only as far as the
+  band it opened on, whose top is the highest day the curve reaches. A view that already opens under
+  nought (`initialValueWindow` leaves 300 000 of headroom, so a small balance does) is its own floor
+  and does not scroll at all — what is on screen from the start is never scrolled out of reach. The
+  wheel moves the band with the hand rather than by notches, the up and down arrows move it a tenth
+  of a band (taken to the nearest gridline), and a gesture the window cannot take is left to the
+  page rather than swallowed. A
+  slim bar down the right says where the band sits in what can be reached; it is an indicator, not a
+  control. What falls outside the window is drawn outside the plot and clipped to it — a day above
+  or below is scrolled to, never squeezed in.
+- **The gridlines are fixed figures, not fitted ones**: a labelled line every 1 000 000 and a fainter
+  one every 100 000, so a height on the plot means the same thing wherever the view is scrolled to.
+  Either is dropped where the band is too deep to fit it — the figures first (under 24 pixels apart),
+  then the minor lines themselves (under 6) — the majors outlasting the minors. The zero rule is
+  drawn whenever the window reaches it.
 - **Month labels are dropped a whole stride at a time**, and only at a stride that divides twelve
   (1, 2, 3, 4, 6, 12, then whole years) — which is what keeps the same months named each year, and
   January always among them, however narrow the window.
 - **A crosshair snapping to the nearest day** carries the readout, which follows it across the plot
   but keeps to the top (or the foot, when the curve is what the top holds) rather than riding the
-  point and covering the line it is reading. The same reading is on the arrow keys, announced in a
-  live region under the chart: the figures are not held behind a pointer.
+  point and covering the line it is reading. The same reading is on the left and right arrow keys,
+  announced in a live region under the chart: the figures are not held behind a pointer. (Up and
+  down are the value axis's, above — there is no day above or below the one being read.)
 
 Standalone Angular components (no NgModules), calling `/api/*` through injected
 `HttpClient` services (`inject()`-style DI, e.g.

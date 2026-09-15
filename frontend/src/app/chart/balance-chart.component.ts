@@ -17,13 +17,18 @@ import { FORMATS, LOCALE } from '../locale';
 import { SavingService } from '../savings/saving.service';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import {
-  BalanceChart,
   ChartPoint,
+  ChartView,
   DateRange,
   DayFigure,
   Size,
+  ValueWindow,
   buildChart,
+  initialValueWindow,
+  keyScrollStep,
+  maxScroll,
   nearestPoint,
+  scrolledWindow,
   withSavings,
 } from './balance-chart.util';
 
@@ -37,6 +42,9 @@ const YEARS = 1;
  */
 const FALLBACK_SIZE: Size = { width: 960, height: 360 };
 
+/** Counts the clip paths apart; see `clipId`. */
+let nextClipId = 0;
+
 @Component({
   selector: 'app-balance-chart',
   imports: [CurrencyPipe, DatePipe],
@@ -45,6 +53,12 @@ const FALLBACK_SIZE: Size = { width: 960, height: 360 };
 })
 export class BalanceChartComponent {
   protected readonly formats = FORMATS;
+
+  /**
+   * The clip the curves are drawn inside, which needs a document-wide id to be referred to by. Two
+   * charts on one page would otherwise share a clip, and the second to render would win it.
+   */
+  protected readonly clipId = `balance-plot-${nextClipId++}`;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
   private readonly savingService = inject(SavingService);
@@ -71,9 +85,27 @@ export class BalanceChartComponent {
   private readonly plotBox = viewChild<ElementRef<HTMLElement>>('plotBox');
   private readonly size = signal<Size>(FALLBACK_SIZE);
 
-  protected readonly chart = computed(() =>
-    buildChart(this.figures(), this.range, this.today, this.size()),
-  );
+  /** The band the curve opens on, which is also what the scrolling is bounded by. */
+  private readonly initialWindow = computed(() => initialValueWindow(this.figures(), this.today));
+
+  /**
+   * How far below that band the view has been scrolled, in forints. Held raw and clamped where it
+   * is read, so that a reload landing on a different band brings the view back inside it rather
+   * than leaving it somewhere the data no longer reaches.
+   */
+  private readonly scrolledBy = signal(0);
+
+  private readonly view = computed<ChartView | null>(() => {
+    const initial = this.initialWindow();
+
+    return initial && { initial, window: scrolledWindow(initial, this.scrolledBy()) };
+  });
+
+  protected readonly chart = computed(() => {
+    const view = this.view();
+
+    return view && buildChart(this.figures(), this.range, this.today, this.size(), view);
+  });
 
   /** Whichever of the kinds the range actually holds -- a legend names no absent one. */
   protected readonly hasSettled = computed(
@@ -210,11 +242,60 @@ export class BalanceChartComponent {
   }
 
   /**
+   * The wheel takes the view down towards nought and back up to the band it opened on, and no
+   * further either way. The band follows the pointer rather than turning by a fixed figure a notch:
+   * a fixed one would move a tall band a little and a short one a long way, where what is asked for
+   * is that the curve move with the hand.
+   *
+   * <p>The gesture is only taken where it actually moves the view. At either end of the range, and
+   * on a chart with nothing to scroll, it is left to the page -- a chart that swallowed the wheel
+   * would trap the reader on it.
+   */
+  protected scroll(event: WheelEvent): void {
+    const chart = this.chart();
+    const initial = this.initialWindow();
+    if (!chart || !initial) {
+      return;
+    }
+
+    // Wheels report in pixels, lines or pages; the last two are turned into pixels so that one
+    // turn of a notched wheel and one push of a trackpad mean the same distance down the axis.
+    const pixels =
+      event.deltaMode === DELTA_LINE
+        ? event.deltaY * LINE_HEIGHT
+        : event.deltaMode === DELTA_PAGE
+          ? event.deltaY * chart.plot.height
+          : event.deltaY;
+
+    const moved = this.scrollBy(
+      initial,
+      (pixels / chart.plot.height) * (initial.high - initial.low),
+    );
+    if (moved) {
+      event.preventDefault();
+    }
+  }
+
+  /**
    * The same reading by keyboard, so the figures are not held behind a pointer: the arrows step a
    * day at a time and Home and End go to either end of the curve. A first press with nothing read
    * yet starts at the day nearest today, which is the day one is looking for.
+   *
+   * <p>Up and down are the wheel's gesture rather than the reading's -- there is no day above or
+   * below the one being read -- and move the view by a tenth of the band, so that whoever cannot
+   * reach the wheel can still get down to nought in a few presses.
    */
   protected step(event: KeyboardEvent): void {
+    const initial = this.initialWindow();
+    if (initial && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      const step = keyScrollStep(initial);
+      if (this.scrollBy(initial, event.key === 'ArrowDown' ? step : -step)) {
+        event.preventDefault();
+      }
+
+      return;
+    }
+
     const points = this.chart()?.points;
     if (!points?.length) {
       return;
@@ -243,6 +324,24 @@ export class BalanceChartComponent {
     }
 
     return x + LABEL_REACH > chart.width ? 'end' : 'middle';
+  }
+
+  /**
+   * Takes the view `amount` forints further down (or up, for a negative one), as far as the range
+   * allows and no further. Answers whether it moved at all, which is what decides whether the
+   * gesture that asked was this chart's to take.
+   */
+  private scrollBy(initial: ValueWindow, amount: number): boolean {
+    const limit = maxScroll(initial);
+    const current = Math.min(Math.max(this.scrolledBy(), 0), limit);
+    const next = Math.min(Math.max(current + amount, 0), limit);
+    if (next === current) {
+      return false;
+    }
+
+    this.scrolledBy.set(next);
+
+    return true;
   }
 
   private nearestToToday(points: readonly ChartPoint[]): number {
@@ -285,6 +384,13 @@ const READOUT_WIDTH = 168;
 
 /** How far a month label reaches either side of its tick, for deciding where to anchor it. */
 const LABEL_REACH = 34;
+
+/** `WheelEvent.DOM_DELTA_LINE` and `…_PAGE`, named here rather than read off a global jsdom lacks. */
+const DELTA_LINE = 1;
+const DELTA_PAGE = 2;
+
+/** What a wheel reporting in lines is taken to mean in pixels. */
+const LINE_HEIGHT = 16;
 
 /**
  * Where a key press moves the reading to, or null for a key that is none of ours. Wrapping is

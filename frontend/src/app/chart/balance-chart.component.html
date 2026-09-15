@@ -47,24 +47,44 @@
 }
 
 <!-- Focusable, so the figures are not held behind a pointer: the arrows read the curve a day at a
-     time and every reading is announced under it. -->
+     time and every reading is announced under it. The wheel and the up and down arrows take the
+     value axis down towards nought and back, which is the one thing the pointer cannot say. -->
 <div
   class="plot-box"
   #plotBox
   tabindex="0"
-  [attr.aria-label]="summary() + ' Nyilakkal napról napra olvasható.'"
+  [attr.aria-label]="
+    summary() +
+    ' Jobbra-balra nyíllal napról napra olvasható, fel-le nyíllal vagy görgetéssel függőlegesen mozgatható.'
+  "
   (pointermove)="readAt($event)"
   (pointerleave)="clearReading()"
   (blur)="clearReading()"
   (keydown)="step($event)"
+  (wheel)="scroll($event)"
 >
   @if (chart(); as chart) {
     <svg [attr.width]="chart.width" [attr.height]="chart.height" aria-hidden="true">
+      <!-- The curves are drawn against a band that need not hold them: a day above or below what
+           is on show is scrolled to, not squeezed in, so everything plotted is cut to the plot. -->
+      <defs>
+        <clipPath [attr.id]="clipId">
+          <rect
+            [attr.x]="chart.plot.left"
+            [attr.y]="chart.plot.top"
+            [attr.width]="chart.plot.width"
+            [attr.height]="chart.plot.height"
+          />
+        </clipPath>
+      </defs>
+
       <!-- Hairlines, one step off the surface: they carry the figures the curve is read against
-           and nothing else, so they stay behind it. -->
+           and nothing else, so they stay behind it. The whole millions are drawn a shade stronger
+           than the hundred thousands between them, which is what makes the grid countable. -->
       <g class="grid">
         @for (tick of chart.valueTicks; track tick.value) {
           <line
+            [class.major]="tick.major"
             [attr.x1]="chart.plot.left"
             [attr.y1]="tick.y"
             [attr.x2]="chart.plot.left + chart.plot.width"
@@ -107,42 +127,80 @@
         <text class="today-label" [attr.x]="chart.todayX" [attr.y]="chart.plot.top - 6">Ma</text>
       }
 
-      <!-- Under the balance, and drawn first for that reason: the savings are a part of the figure
-           above them, and the balance is the line one came to read. -->
-      @for (path of chart.savingsLines; track $index) {
-        <path class="savings-curve" [attr.d]="path" />
-      }
-
-      @for (line of chart.lines; track $index) {
-        <path class="curve" [class.predicted]="line.predicted" [attr.d]="line.path" />
-      }
-
-      @if (hovered(); as point) {
-        <line
-          class="crosshair"
-          [attr.x1]="point.x"
-          [attr.y1]="chart.plot.top"
-          [attr.x2]="point.x"
-          [attr.y2]="chart.plot.top + chart.plot.height"
-        />
-        <circle
-          class="marker"
-          [class.predicted]="point.predicted"
-          [attr.cx]="point.x"
-          [attr.cy]="point.y"
-          r="4"
-        />
-        <!-- The crosshair reads both lines at once, so both say which point is being read. -->
-        @if (hasSavings()) {
-          <circle class="marker savings" [attr.cx]="point.x" [attr.cy]="point.savedY" r="4" />
+      <g [attr.clip-path]="'url(#' + clipId + ')'">
+        <!-- Under the balance, and drawn first for that reason: the savings are a part of the
+             figure above them, and the balance is the line one came to read. -->
+        @for (path of chart.savingsLines; track $index) {
+          <path class="savings-curve" [attr.d]="path" />
         }
+
+        @for (line of chart.lines; track $index) {
+          <path class="curve" [class.predicted]="line.predicted" [attr.d]="line.path" />
+        }
+
+        @if (hovered(); as point) {
+          <line
+            class="crosshair"
+            [attr.x1]="point.x"
+            [attr.y1]="chart.plot.top"
+            [attr.x2]="point.x"
+            [attr.y2]="chart.plot.top + chart.plot.height"
+          />
+          <!-- Clipped with the curves: a day off the top or the bottom of the shown band is read
+               in the box above, and marking it would put a dot out over the axis labels. -->
+          <circle
+            class="marker"
+            [class.predicted]="point.predicted"
+            [attr.cx]="point.x"
+            [attr.cy]="point.y"
+            r="4"
+          />
+          <!-- The crosshair reads both lines at once, so both say which point is being read. -->
+          @if (hasSavings()) {
+            <circle class="marker savings" [attr.cx]="point.x" [attr.cy]="point.savedY" r="4" />
+          }
+        }
+      </g>
+
+      <!-- Where the shown band sits in everything that can be scrolled to. An indicator and not a
+           control: it is drawn where a scroll bar would be so that the chart says it scrolls at
+           all, and the gestures that move it are the wheel's and the arrows'. -->
+      @if (chart.scrollBar; as bar) {
+        <g class="scrollbar">
+          <rect
+            class="track"
+            [attr.x]="bar.x"
+            [attr.y]="bar.top"
+            [attr.width]="bar.width"
+            [attr.height]="bar.height"
+            [attr.rx]="bar.width / 2"
+          />
+          <rect
+            class="thumb"
+            [attr.x]="bar.x"
+            [attr.y]="bar.thumbTop"
+            [attr.width]="bar.width"
+            [attr.height]="bar.thumbHeight"
+            [attr.rx]="bar.width / 2"
+          />
+        </g>
       }
 
       <g class="axis">
+        <!-- Only the lines with room for a figure carry one; on a tall band that is the whole
+             millions alone, the hundred thousands between them standing as lines only. -->
         @for (tick of chart.valueTicks; track tick.value) {
-          <text [attr.x]="chart.plot.left - 10" [attr.y]="tick.y + 4" text-anchor="end">
-            {{ tick.value | currency: formats.currency : 'symbol' : formats.currencyDigits }}
-          </text>
+          @if (tick.labelled) {
+            <text
+              class="value-label"
+              [class.major]="tick.major"
+              [attr.x]="chart.plot.left - 10"
+              [attr.y]="tick.y + 4"
+              text-anchor="end"
+            >
+              {{ tick.value | currency: formats.currency : 'symbol' : formats.currencyDigits }}
+            </text>
+          }
         }
         @for (tick of chart.monthTicks; track tick.x) {
           @if (tick.labelled) {
