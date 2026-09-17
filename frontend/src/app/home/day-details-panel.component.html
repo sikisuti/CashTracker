@@ -30,7 +30,10 @@
           @if (detail.balance.balanceSetManually) {
             <span class="flag manual">kézi</span>
           }
-          @if (detail.balance.reviewed) {
+          <!-- The list's flag, as the edits below go by: the loaded day is a snapshot from before
+               the checkbox was ticked, and the chip must not say one thing while the buttons
+               beside it do another. -->
+          @if (reviewed()) {
             <span class="flag reviewed">ellenőrzött</span>
           }
         </span>

@@ -73,13 +73,17 @@ describe('DayDetailsPanelComponent', () => {
       .flush(names.map((name, index) => ({ id: index + 1, name })));
   }
 
-  /** Creates the panel for a day with a stored balance and answers the requests it makes. */
+  /**
+   * Creates the panel for a day with a stored balance and answers the requests it makes. The
+   * entry carries the balance the day loads with, as the month list's does: the list and the
+   * panel are two views of one day, and the panel goes by the list's reviewed flag.
+   */
   function render(
     response: DayDetails,
     categories: string[] = CATEGORIES,
   ): ComponentFixture<DayDetailsPanelComponent> {
     const fixture = TestBed.createComponent(DayDetailsPanelComponent);
-    fixture.componentRef.setInput('day', day());
+    fixture.componentRef.setInput('day', { ...day(), balance: response.balance });
     fixture.detectChanges();
 
     flushCategories(categories);
@@ -1249,7 +1253,7 @@ describe('DayDetailsPanelComponent', () => {
       date: Date,
       response: DayDetails,
     ): ComponentFixture<DayDetailsPanelComponent> => {
-      const entry: DayEntry = { ...day(), key: toDateKey(date), date };
+      const entry: DayEntry = { ...day(), key: toDateKey(date), date, balance: response.balance };
       const fixture = TestBed.createComponent(DayDetailsPanelComponent);
       fixture.componentRef.setInput('day', entry);
       fixture.detectChanges();
@@ -1580,14 +1584,15 @@ describe('DayDetailsPanelComponent', () => {
 
     /** A day of one filed transaction, shown by a panel whose categories never arrived. */
     function failedCategories(): ComponentFixture<DayDetailsPanelComponent> {
+      const response = open({ transactions: [transaction(7, 'Élelmiszer')] });
       const fixture = TestBed.createComponent(DayDetailsPanelComponent);
-      fixture.componentRef.setInput('day', day());
+      fixture.componentRef.setInput('day', { ...day(), balance: response.balance });
       fixture.detectChanges();
 
       httpMock
         .expectOne('/api/categories')
         .flush('boom', { status: 500, statusText: 'Server Error' });
-      httpMock.expectOne(url).flush(open({ transactions: [transaction(7, 'Élelmiszer')] }));
+      httpMock.expectOne(url).flush(response);
       fixture.detectChanges();
 
       return fixture;
@@ -2042,6 +2047,57 @@ describe('DayDetailsPanelComponent', () => {
 
     httpMock.expectNone(url);
     expect(fixture.nativeElement.querySelector('.summary')).not.toBeNull();
+  });
+
+  /**
+   * Ticking the review checkbox in the list beside the panel settles the day: what it may edit
+   * changes with that flag, so the open day is read again rather than going on offering buttons
+   * the server would now refuse.
+   */
+  it('should read the day again when it is settled while its details are open', () => {
+    const open = { ...day(), balance: { ...day().balance!, reviewed: false } };
+    const fixture = TestBed.createComponent(DayDetailsPanelComponent);
+    fixture.componentRef.setInput('day', open);
+    fixture.detectChanges();
+
+    flushCategories();
+    httpMock.expectOne(url).flush(details({ balance: open.balance }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.add-correction')).not.toBeNull();
+
+    fixture.componentRef.setInput('day', day());
+    fixture.detectChanges();
+
+    httpMock.expectOne(url).flush(details());
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.add-correction')).toBeNull();
+    expect(textOf(fixture, '.flag.reviewed')).toBe('ellenőrzött');
+  });
+
+  /**
+   * A day read while the review was still being written comes back as it was a moment ago. The
+   * checkbox is what the user just set, so that is what the panel keeps to.
+   */
+  it('should keep to the checkbox when the day comes back from before the tick', () => {
+    const open = { ...day(), balance: { ...day().balance!, reviewed: false } };
+    const fixture = TestBed.createComponent(DayDetailsPanelComponent);
+    fixture.componentRef.setInput('day', open);
+    fixture.detectChanges();
+
+    flushCategories();
+    httpMock.expectOne(url).flush(details({ balance: open.balance }));
+    fixture.detectChanges();
+
+    fixture.componentRef.setInput('day', day());
+    fixture.detectChanges();
+
+    httpMock.expectOne(url).flush(details({ balance: open.balance }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.add-correction')).toBeNull();
+    expect(textOf(fixture, '.flag.reviewed')).toBe('ellenőrzött');
   });
 
   it('should offer a Hungarian retry when the request fails', () => {

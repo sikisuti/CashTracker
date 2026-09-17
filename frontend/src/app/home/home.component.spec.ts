@@ -347,7 +347,11 @@ describe('HomeComponent', () => {
     expect(days[1].classList.contains('selected')).toBe(false);
   });
 
-  it('should keep the panel on the reviewed day without re-requesting it', () => {
+  /**
+   * The panel stays on the day but reads it again: settling the day changes which edits it may
+   * offer, and the rows on screen were drawn for a day that still took them.
+   */
+  it('should read the open day again when it is reviewed', () => {
     const fixture = render([balanceOn(1)]);
 
     openFirstDay(fixture);
@@ -360,7 +364,40 @@ describe('HomeComponent', () => {
       .flush(balanceOn(1, { reviewed: true }));
     fixture.detectChanges();
 
+    httpMock.expectOne(`/api/daily-balances/${balanceOn(1).date}`).flush({
+      balance: balanceOn(1, { reviewed: true }),
+      transactions: [],
+      corrections: [],
+    });
+    fixture.detectChanges();
+
     expect(fixture.nativeElement.querySelector('.day-panel')).not.toBeNull();
+    // A settled day takes no correction, so the button the open day offered is gone with the tick.
+    expect(fixture.nativeElement.querySelector('.day-panel .add-correction')).toBeNull();
+  });
+
+  /** The refresh is not a one-off: every tick after the first has to read the day again too. */
+  it('should read it again on every toggle, not only the first', () => {
+    const fixture = render([balanceOn(1)]);
+
+    openFirstDay(fixture);
+
+    for (const reviewed of [true, false, true]) {
+      fixture.nativeElement.querySelector('.day-list .day .review').click();
+      fixture.detectChanges();
+
+      httpMock.expectOne((request) => request.method === 'PATCH').flush(balanceOn(1, { reviewed }));
+      fixture.detectChanges();
+
+      httpMock.expectOne(`/api/daily-balances/${balanceOn(1).date}`).flush({
+        balance: balanceOn(1, { reviewed }),
+        transactions: [],
+        corrections: [],
+      });
+      fixture.detectChanges();
+
+      expect(!!fixture.nativeElement.querySelector('.day-panel .add-correction')).toBe(!reviewed);
+    }
   });
 
   it('should close the panel and go back to the placeholder', () => {

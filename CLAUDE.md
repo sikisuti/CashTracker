@@ -468,9 +468,22 @@ straight back to the panel's list and the form closes with it. A refused one lea
 stands, a comment away from being written out by hand instead.
 
 The panel is reused as the selection moves, so it loads through an effect rather than
-`ngOnInit`, and that effect deliberately keys on the day's *key*: the `DayEntry` objects are
-rebuilt whenever any balance changes, and ticking a review checkbox must not re-request the open
-day.
+`ngOnInit`, and that effect deliberately keys on the day's *key* and its *reviewed flag* rather
+than on the `DayEntry` object: those objects are rebuilt whenever any balance changes, so a review
+tick anywhere else in the list must not re-request the open day — whereas one on the open day
+itself changes which edits it may offer, so there the day is read again and the panel redrawn from
+what came back.
+
+What the panel *offers* on that day, though, is decided by the list's flag and not by the day it
+loaded: a settled day takes no correction, no pairing and no category picker, and it is the
+checkbox — set the moment it is ticked, rolled back if the write does not land — that says which
+it is. The day the panel holds is a snapshot from before that tick, and a reload is not a
+dependable way to replace it: the request is made alongside the write rather than after it, so it
+can be answered from before the write committed, and a day ticked and unticked faster than the
+panel can read it is never re-requested at all (the flag is back where it started, so nothing
+changed to reload for). Going by the flag means none of that can leave the panel offering an edit
+the server would refuse. The summary's **ELLENŐRZÖTT** chip reads the same flag, so the chip and
+the buttons under it cannot say different things.
 
 A correction is filed under another day by dragging it out of the panel onto a row of the month
 list (`PUT …/corrections/{id}/day`). Only a correction that claims no transaction offers the grip:

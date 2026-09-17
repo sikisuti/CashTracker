@@ -34,10 +34,11 @@ const categoryName = (category: string | null): string => category?.trim() ?? ''
 /**
  * A day's stored rows, shown beside the month list rather than over it. The same instance serves
  * every selection, so the load is driven by an effect rather than by `ngOnInit`. It deliberately
- * reacts to the day's key and not to the entry object: that object is rebuilt whenever any
- * balance changes, and a review tick elsewhere in the list must not re-request the open day. The
- * two things that do make it load again for an unchanged day are the retry button and a
- * {@link DataRefreshService} refresh, each a signal the effect reads for that purpose.
+ * reacts to the day's key and to its reviewed flag, not to the entry object: that object is
+ * rebuilt whenever any balance changes, and a review tick elsewhere in the list must not
+ * re-request the open day -- whereas one on this day changes what the panel may edit, so the day
+ * is read again. The other two things that make it load for an unchanged day are the retry button
+ * and a {@link DataRefreshService} refresh, each a signal the effect reads for that purpose.
  */
 @Component({
   selector: 'app-day-details-panel',
@@ -75,11 +76,15 @@ export class DayDetailsPanelComponent {
   /**
    * Whether the day's pairings are still open to editing. A reviewed day is settled: it offers
    * neither the dropdown nor the button that undoes it.
+   *
+   * <p>The flag is the list's rather than the loaded day's. The list owns it -- it is set the
+   * moment the checkbox is ticked and rolled back if the write does not land -- whereas the
+   * loaded day is a snapshot taken before that tick, which the reload has not yet replaced. Going
+   * by the list's flag is what keeps the edits on offer in step with the checkbox beside them,
+   * whatever becomes of the reload: one still in flight, one answered from before the write, or
+   * one never made because the day was ticked and unticked faster than the panel could read it.
    */
-  protected readonly dayOpen = computed(() => {
-    const details = this.details();
-    return !!details && !details.balance.reviewed;
-  });
+  protected readonly dayOpen = computed(() => !!this.details() && !this.reviewed());
 
   /**
    * The transactions a correction can be paired with. Offered only while it claims none: once it
@@ -161,6 +166,14 @@ export class DayDetailsPanelComponent {
 
   private readonly key = computed(() => this.day().key);
   private readonly hasBalance = computed(() => !!this.day().balance);
+  /**
+   * Whether the list holds this day as reviewed -- the one answer the panel goes by, read by the
+   * load effect beside the key, by {@link dayOpen} and by the summary's own flag. A day settled
+   * while its panel is open takes none of the edits it took a moment ago, so the day is asked for
+   * again rather than left offering buttons the server would now refuse. It is this day's own
+   * flag and not the entry object, so a tick on any other row still changes nothing here.
+   */
+  protected readonly reviewed = computed(() => this.day().balance?.reviewed ?? false);
   /** Bumped by the retry button, so the effect runs again for an unchanged day. */
   private readonly retries = signal(0);
 
@@ -177,6 +190,9 @@ export class DayDetailsPanelComponent {
       // An import can add transactions to the very day on screen, so the panel follows a refresh
       // as it follows the retry button: another reason to run for a day whose key has not changed.
       this.dataRefresh.revision();
+      // And a day settled or reopened from the list beside it: what the panel may edit changes
+      // with that flag, so it reads the day as it now stands rather than as it was opened.
+      this.reviewed();
       this.load(this.key(), this.hasBalance());
     });
 
