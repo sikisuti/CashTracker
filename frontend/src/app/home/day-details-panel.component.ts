@@ -324,8 +324,17 @@ export class DayDetailsPanelComponent {
   }
 
   /**
-   * How a transaction is named in one line, e.g. "Bolt · -3 200 Ft". Shared by the pairing
-   * dropdown and the paired row it produces, so the two cannot describe the same row differently.
+   * How a transaction is named in one line, e.g. "Bolt · -3 200 Ft · kenyér". Shared by the
+   * pairing dropdown and the paired row it produces, so the two cannot describe the same row
+   * differently.
+   *
+   * The comment says what the money was for where the name says only whom it went to, and it is
+   * what tells apart two payments alike in both the other fields. It comes last all the same: a
+   * bank comment is the longest string in the panel and a listbox option is clipped rather than
+   * wrapped, so a comment in the middle would push the amount out of sight -- and the amount is
+   * what a correction is being matched against. Last, it takes whatever room is left over and
+   * costs the two fields before it nothing. A transaction carrying no comment is named by those
+   * two alone, rather than by a separator with nothing after it.
    */
   protected transactionLabel(transaction: DayTransaction): string {
     const amount = this.currency.transform(
@@ -335,7 +344,9 @@ export class DayDetailsPanelComponent {
       FORMATS.currencyDigits,
     );
 
-    return `${transaction.owner || transaction.type} · ${amount}`;
+    const parts = [transaction.owner || transaction.type, amount, transaction.comment.trim()];
+
+    return parts.filter(Boolean).join(' · ');
   }
 
   /**

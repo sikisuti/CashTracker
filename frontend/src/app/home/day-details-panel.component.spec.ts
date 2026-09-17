@@ -454,6 +454,9 @@ describe('DayDetailsPanelComponent', () => {
     const optionValues = (select: HTMLSelectElement): string[] =>
       [...select.options].map((option) => option.value);
 
+    const optionTexts = (select: HTMLSelectElement): string[] =>
+      [...select.options].map((option) => option.textContent!.trim());
+
     /** Selects several options the way a listbox does. */
     const choose = (listbox: HTMLSelectElement, ...values: string[]): void => {
       for (const option of listbox.options) {
@@ -692,6 +695,45 @@ describe('DayDetailsPanelComponent', () => {
 
       expect(pairedTexts(fixture)).toEqual([offered.textContent!.trim()]);
       expect(pairedTexts(fixture)).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft`]);
+    });
+
+    /**
+     * The name says whom the money went to, the comment what it was for -- and where a day holds
+     * two payments to the same counterparty for the same amount, the comment is all that tells
+     * the two apart in the list. After the amount, which a bank's long comment would otherwise
+     * push out of the clipped option.
+     */
+    it('should name a transaction by its comment as well, after the amount', () => {
+      const fixture = render(
+        openDay({
+          transactions: [{ ...transaction(7, 'Bolt'), comment: 'kenyér' }],
+          corrections: [correction(3)],
+        }),
+      );
+
+      expect(optionTexts(selects(fixture)[0])).toEqual([`Bolt · -3${NBSP}200${NBSP}Ft · kenyér`]);
+    });
+
+    /** Clipped rather than wrapped, so the part that goes over is reachable by hovering. */
+    it('should carry the whole line on the option it is clipped in', () => {
+      const fixture = render(
+        openDay({
+          transactions: [{ ...transaction(7, 'Bolt'), comment: 'kenyér' }],
+          corrections: [correction(3)],
+        }),
+      );
+
+      expect(selects(fixture)[0].options[0].title).toBe(`Bolt · -3${NBSP}200${NBSP}Ft · kenyér`);
+    });
+
+    /** Not every row carries one, and a separator with nothing after it reads as a lost word. */
+    it('should leave the comment out of the name when the transaction has none', () => {
+      const fixture = render(openDay({ corrections: [correction(3)] }));
+
+      expect(optionTexts(selects(fixture)[0])).toEqual([
+        `Bolt · -3${NBSP}200${NBSP}Ft`,
+        `Benzinkút · -3${NBSP}200${NBSP}Ft`,
+      ]);
     });
 
     /** Legacy rows can point at a transaction the day does not hold; it still gets a line. */

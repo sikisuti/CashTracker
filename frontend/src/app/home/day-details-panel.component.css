@@ -283,8 +283,11 @@
   width: 26%;
 }
 
+/* And narrower again than the share it once had: a correction's category is a word from this
+   app's own short list, where the pairing further along the row carries whole transaction lines
+   -- name, comment and amount -- and is where the room is worth spending. */
 .corrections .category {
-  width: 20%;
+  width: 14%;
 }
 
 /* The name is the row's subject and the comment its footnote, so the name gets the narrower share
@@ -295,10 +298,11 @@
 
 /* The corrections' comment says what one line of the predictions file called it, or what was
    typed when it was entered by hand -- a short phrase either way, and clipped to its column with
-   the whole of it in the row's `title`. So it takes the smaller share of the two text columns,
-   and the pairing beside it, which holds a listbox of transaction names, takes the rest. */
+   the whole of it in the row's `title`. So it stays the smaller share of the two text columns,
+   and the pairing beside it, which holds whole transaction lines, takes the rest. Widened only a
+   little: what it holds did not grow, it was merely a shade too tight for the phrases it does. */
 .corrections .what {
-  width: 11%;
+  width: 14%;
 }
 
 /* Holds the badges and either the listbox or the transactions chosen from it. The one column

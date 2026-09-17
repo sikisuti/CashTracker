@@ -212,8 +212,14 @@
                             [disabled]="editing() === correction.id"
                             [attr.aria-label]="'Párosítás tranzakciókkal – ' + correction.comment"
                           >
+                            <!-- The whole line on the title as well: an option is clipped to the
+                                 listbox rather than wrapped, and the comment at its end is the
+                                 part that goes over. -->
                             @for (transaction of offerable; track transaction.id) {
-                              <option [value]="transaction.id">
+                              <option
+                                [value]="transaction.id"
+                                [title]="transactionLabel(transaction)"
+                              >
                                 {{ transactionLabel(transaction) }}
                               </option>
                             }
