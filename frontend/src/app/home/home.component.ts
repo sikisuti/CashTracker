@@ -11,6 +11,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { FORMATS } from '../locale';
 import { DataRefreshService } from '../shell/data-refresh.service';
 import { Connector, buildConnector } from './connector.util';
@@ -131,6 +132,7 @@ export class HomeComponent {
   protected readonly connector = signal<Connector | null>(null);
 
   private frame: number | null = null;
+  private pending: Subscription | null = null;
 
   constructor() {
     // The first load and every reload after a write made off this page -- an import, a
@@ -156,13 +158,36 @@ export class HomeComponent {
 
     afterNextRender(() => this.watchViewport());
     this.watchGesture();
+    this.destroyRef.onDestroy(() => this.pending?.unsubscribe());
   }
 
+  /** Reads the range, saying so on screen: the first load, a new range, the retry button. */
   protected load(): void {
-    this.loading.set(true);
+    this.fetch(false);
+  }
+
+  /**
+   * Reads the range again without announcing it -- what every write made from this page leaves
+   * behind. A correction written, edited, moved or deleted, and a day ticked reviewed, each have
+   * the server work out the balance of every day nobody has checked again, so the figures on
+   * screen go stale well beyond the row the write was made on.
+   *
+   * <p>Quiet because the rows stay where they are while it runs: they are a moment behind rather
+   * than missing, and swapping them for a loading line would move the list under the pointer that
+   * has just clicked in it.
+   */
+  protected reload(): void {
+    this.fetch(true);
+  }
+
+  private fetch(quiet: boolean): void {
+    // A write and the read that follows it can be quick enough to overlap the one before, and the
+    // answer that lands last would be the one shown.
+    this.pending?.unsubscribe();
+    this.loading.set(!quiet);
     this.loadFailed.set(false);
 
-    this.dailyBalanceService
+    this.pending = this.dailyBalanceService
       .getInRange(toDateKey(this.rangeStart()), toDateKey(this.rangeEnd()))
       .subscribe({
         next: (balances) => {
@@ -233,7 +258,9 @@ export class HomeComponent {
 
   /**
    * Applies the new reviewed flag straight away so the checkbox never lags behind the pointer,
-   * then rolls the row back to what it was if the write does not land.
+   * then rolls the row back to what it was if the write does not land. A tick that lands reads
+   * the list again: it pins this day's figure, and the unreviewed days after it are rebuilt on
+   * it.
    */
   protected setReviewed(day: DayEntry, event: Event): void {
     const previous = day.balance;
@@ -246,7 +273,13 @@ export class HomeComponent {
     this.store({ ...previous, reviewed });
 
     this.dailyBalanceService.setReviewed(day.key, reviewed).subscribe({
-      next: (stored) => this.store(stored),
+      next: (stored) => {
+        this.store(stored);
+        // A tick says the figure standing on this day is right, and the unreviewed days after it
+        // are built on that -- so the server has just worked them all out again, and the rest of
+        // the list is now behind.
+        this.reload();
+      },
       error: () => {
         this.store(previous);
         this.reviewFailed.set(true);
@@ -314,7 +347,12 @@ export class HomeComponent {
     this.moveFailed.set(false);
 
     this.dailyBalanceService.moveCorrection(dragged.fromKey, dragged.id, day.key).subscribe({
-      next: () => this.correctionDrag.moved(dragged),
+      next: () => {
+        this.correctionDrag.moved(dragged);
+        // The correction now counts against another day, so both days' balances and every
+        // unreviewed day after them have been worked out again.
+        this.reload();
+      },
       // Nothing was written, so the correction stays listed under the day it was dragged from.
       error: () => this.moveFailed.set(true),
     });

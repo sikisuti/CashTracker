@@ -3,6 +3,7 @@ package com.cashtracker.excelimport;
 import com.cashtracker.category.Category;
 import com.cashtracker.category.CategoryMatcher;
 import com.cashtracker.category.CategoryMatchingRule;
+import com.cashtracker.dailybalance.BalanceRecalculationService;
 import com.cashtracker.dailybalance.DailyBalance;
 import com.cashtracker.dailybalance.DailyBalanceRepository;
 import com.cashtracker.settings.MissingSettingException;
@@ -13,6 +14,7 @@ import com.cashtracker.transaction.TransactionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -30,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +54,9 @@ class ExcelImportServiceTest {
 
     @Mock
     private DailyBalanceRepository dailyBalanceRepository;
+
+    @Mock
+    private BalanceRecalculationService recalculation;
 
     @InjectMocks
     private ExcelImportService service;
@@ -273,6 +279,25 @@ class ExcelImportServiceTest {
         verify(dailyBalanceRepository).findByPredictedTrueAndDateLessThan(DATE.plusDays(4));
     }
 
+    /**
+     * An import moves both halves of what a projected day is expected to move by: the transactions
+     * it writes are the history the everyday figure is measured over, and the days it settles are
+     * days the projection no longer starts at.
+     */
+    @Test
+    void worksTheDaysAheadOutAgainOnceTheImportedDaysAreSettled() {
+        configured();
+        when(parser.parse(any(), any())).thenReturn(List.of(ROW));
+        when(dailyBalanceRepository.findByDate(DATE))
+                .thenReturn(Optional.of(new DailyBalance(DATE, 4818549, false, false, false)));
+
+        service.importTransactions(input());
+
+        InOrder order = inOrder(dailyBalanceRepository, recalculation);
+        order.verify(dailyBalanceRepository).findByPredictedTrueAndDateLessThan(DATE.plusDays(1));
+        order.verify(recalculation).recalculate();
+    }
+
     @Test
     void settlesNothingWhenTheFileBroughtNothingNew() {
         configured();
@@ -285,6 +310,8 @@ class ExcelImportServiceTest {
         // Whichever import first took those rows settled their days then; there is nothing left to do.
         verify(dailyBalanceRepository, never()).findByPredictedTrueAndDateLessThan(any());
         verify(dailyBalanceRepository, never()).saveAll(any());
+        // And nothing changed that a projected balance is made of, so nothing is worked out again.
+        verify(recalculation, never()).recalculate();
     }
 
     @Test

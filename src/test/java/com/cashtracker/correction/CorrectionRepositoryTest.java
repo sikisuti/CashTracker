@@ -2,6 +2,7 @@ package com.cashtracker.correction;
 
 import com.cashtracker.category.Category;
 import com.cashtracker.dailybalance.DailyBalance;
+import com.cashtracker.transaction.DailyAmountSum;
 import com.cashtracker.transaction.Transaction;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -300,6 +301,59 @@ class CorrectionRepositoryTest {
         assertThat(repository.findUnclaimedFrom(groceries.getName(), today.plusDays(1)))
                 .extracting(Correction::getComment)
                 .containsExactly("nyitott napon");
+    }
+
+    /**
+     * What the corrections on a day add to its balance -- the second half of what a projected day
+     * is worth. Over the real schema, since the total is a grouped query with the "only move" rows
+     * filtered out in SQL.
+     */
+    @Test
+    void addsUpTheCorrectionsOfEachDayOnItsOwn() {
+        Category groceries = category();
+        DailyBalance first = day(windowStart());
+        DailyBalance second = day(windowStart());
+        entityManager.persist(new Correction(first, groceries, "elso", -20_000, false, Set.of()));
+        entityManager.persist(new Correction(first, groceries, "masodik", 350_000, false, Set.of()));
+        entityManager.persist(new Correction(second, groceries, "harmadik", -5_000, false, Set.of()));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.sumAmountsPerDay())
+                .contains(new DailyAmountSum(first.getId(), 330_000L),
+                        new DailyAmountSum(second.getId(), -5_000L));
+    }
+
+    /**
+     * A correction marked "only move" is not new money -- it files money the day already holds
+     * under another category -- so counting it would move the balance by an amount nothing was
+     * paid.
+     */
+    @Test
+    void leavesOutACorrectionThatOnlyRefilesMoneyTheDayAlreadyHolds() {
+        Category groceries = category();
+        DailyBalance on = day(windowStart());
+        entityManager.persist(new Correction(on, groceries, "uj penz", -20_000, false, Set.of()));
+        entityManager.persist(new Correction(on, groceries, "csak atsorolas", -500_000, true, Set.of()));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.sumAmountsPerDay()).contains(new DailyAmountSum(on.getId(), -20_000L));
+    }
+
+    /** A day whose every correction only re-files money is absent rather than zero. */
+    @Test
+    void omitsADayHoldingNothingButRefilings() {
+        DailyBalance on = day(windowStart());
+        entityManager.persist(new Correction(on, category(), "csak atsorolas", -500_000, true, Set.of()));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.sumAmountsPerDay())
+                .noneSatisfy(sum -> assertThat(sum.dailyBalanceId()).isEqualTo(on.getId()));
     }
 
     private Category category() {

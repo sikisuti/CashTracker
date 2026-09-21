@@ -26,15 +26,17 @@ public class DailyBalanceService {
     private final CorrectionRepository correctionRepository;
     private final CategoryRepository categoryRepository;
     private final UnpairedSpendService unpairedSpend;
+    private final BalanceRecalculationService recalculation;
 
     public DailyBalanceService(DailyBalanceRepository repository, TransactionRepository transactionRepository,
             CorrectionRepository correctionRepository, CategoryRepository categoryRepository,
-            UnpairedSpendService unpairedSpend) {
+            UnpairedSpendService unpairedSpend, BalanceRecalculationService recalculation) {
         this.repository = repository;
         this.transactionRepository = transactionRepository;
         this.correctionRepository = correctionRepository;
         this.categoryRepository = categoryRepository;
         this.unpairedSpend = unpairedSpend;
+        this.recalculation = recalculation;
     }
 
     /**
@@ -71,12 +73,22 @@ public class DailyBalanceService {
                         .toList()));
     }
 
-    /** Marks a day reviewed (or not), returning empty when no balance row exists for it. */
+    /**
+     * Marks a day reviewed (or not), returning empty when no balance row exists for it.
+     *
+     * <p>The days after it are worked out again afterwards. A tick is not only a note that
+     * somebody checked the day: it says the figure standing there is right, which is what every
+     * unreviewed day after it is then built on, and it is also what lets the week ending on that
+     * day be sampled as history -- see {@link BalanceRecalculationService}. Unticking one hands
+     * that day back to the arithmetic. The day's own figure is read back after the recalculation,
+     * so what the checkbox gets is the day as it now stands.
+     */
     @Transactional
     public Optional<DailyBalanceDto> setReviewed(LocalDate date, boolean reviewed) {
         return repository.findByDate(date).map(balance -> {
             balance.setReviewed(reviewed);
             DailyBalance saved = repository.save(balance);
+            recalculation.recalculate();
             return DailyBalanceDto.from(saved, unpairedSpend.forDay(saved));
         });
     }
@@ -86,6 +98,10 @@ public class DailyBalanceService {
      * balance -- there is nothing to hang the correction on. A day already reviewed, a category no
      * longer there, or a transaction that is not the day's own, is a bad request instead: the day
      * exists, the correction asked for is not one it can take.
+     *
+     * <p>The unreviewed days from this one on are worked out again afterwards, as they are after
+     * every other write to a correction: a correction standing on a day nobody has checked is part
+     * of what that day's balance is made of. See {@link BalanceRecalculationService}.
      *
      * <p>The correction claims the transactions the request names, and usually names none: pairing
      * is a separate edit, made from the panel once the row is on screen beside the day's
@@ -101,9 +117,11 @@ public class DailyBalanceService {
                     .orElseThrow(() -> new IllegalArgumentException(
                             "no category named '" + request.category() + "'"));
 
-            return CorrectionDto.from(correctionRepository.save(new Correction(balance, category,
+            CorrectionDto stored = CorrectionDto.from(correctionRepository.save(new Correction(balance, category,
                     request.comment().strip(), request.amount(), request.onlyMove(),
                     ownTransactions(request.pairedTransactionIds(), balance, date))));
+            recalculation.recalculate();
+            return stored;
         });
     }
 
@@ -193,6 +211,7 @@ public class DailyBalanceService {
      * The join rows go with it: the entity is deleted through the persistence context rather than
      * in batch, so Hibernate clears the collection it owns first -- SQLite would not cascade it.
      * A reviewed day is a bad request, as it is for every other edit to that day's corrections.
+     * The unreviewed days are worked out again once it has gone, as after every other write to one.
      */
     @Transactional
     public boolean deleteCorrection(LocalDate date, long correctionId) {
@@ -201,6 +220,7 @@ public class DailyBalanceService {
                         .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId())))
                 .map(correction -> {
                     correctionRepository.delete(correction);
+                    recalculation.recalculate();
                     return true;
                 })
                 .orElse(false);
@@ -271,7 +291,10 @@ public class DailyBalanceService {
 
     /**
      * The checks every edit to one stored correction shares: the day has to exist and still be
-     * open, and the correction has to be one of its own.
+     * open, and the correction has to be one of its own. And the one thing every such edit leaves
+     * behind: the unreviewed days worked out again, whichever of the correction's fields moved --
+     * its amount, the day it stands on, or what it claims, all three of which those balances are
+     * built from ({@link BalanceRecalculationService}).
      */
     private Optional<CorrectionDto> editCorrection(
             LocalDate date, long correctionId, BiConsumer<Correction, DailyBalance> edit) {
@@ -279,7 +302,9 @@ public class DailyBalanceService {
                 .filter(candidate -> candidate.getDailyBalance().getId().equals(balance.getId()))
                 .map(correction -> {
                     edit.accept(correction, balance);
-                    return CorrectionDto.from(correctionRepository.save(correction));
+                    CorrectionDto stored = CorrectionDto.from(correctionRepository.save(correction));
+                    recalculation.recalculate();
+                    return stored;
                 }));
     }
 

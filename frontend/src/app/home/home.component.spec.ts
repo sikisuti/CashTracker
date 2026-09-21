@@ -59,6 +59,19 @@ describe('HomeComponent', () => {
   const textOf = (fixture: { nativeElement: Element }, selector: string): string =>
     fixture.nativeElement.querySelector(selector)!.textContent!.trim();
 
+  /**
+   * Answers the quiet read of the range that follows every write made from this page. Each of them
+   * has the server work out the balance of every projected day again, so the whole list is behind
+   * and not only the row the write was made on.
+   */
+  function flushReload(
+    fixture: ComponentFixture<HomeComponent>,
+    balances: DailyBalance[] = [],
+  ): void {
+    httpMock.expectOne((request) => request.url === '/api/daily-balances').flush(balances);
+    fixture.detectChanges();
+  }
+
   it('should read the balances again when the app is told data changed', () => {
     const fixture = render([balanceOn(1)]);
 
@@ -284,8 +297,47 @@ describe('HomeComponent', () => {
 
     request.flush(balanceOn(1, { reviewed: true }));
     fixture.detectChanges();
+    flushReload(fixture, [balanceOn(1, { reviewed: true })]);
 
     expect(fixture.nativeElement.querySelector('.day-list .day .review').checked).toBe(true);
+  });
+
+  /**
+   * A tick is what lets the week ending on that day be sampled as history, so the server works
+   * every projected day's balance out again -- the figures further down the list move with it.
+   */
+  it('should read the balances again when a day is ticked reviewed', () => {
+    const fixture = render([balanceOn(1), balanceOn(2, { predicted: true })]);
+
+    fixture.nativeElement.querySelector('.day-list .day .review').click();
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne((request) => request.method === 'PATCH')
+      .flush(balanceOn(1, { reviewed: true }));
+    fixture.detectChanges();
+
+    flushReload(fixture, [
+      balanceOn(1, { reviewed: true }),
+      balanceOn(2, { predicted: true, balance: 987000 }),
+    ]);
+
+    expect(fixture.nativeElement.textContent).toContain(`987${NBSP}000`);
+  });
+
+  /** Nothing was written, so there is nothing to read back. */
+  it('should not read the balances again when the tick does not land', () => {
+    const fixture = render([balanceOn(1)]);
+
+    fixture.nativeElement.querySelector('.day-list .day .review').click();
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne((request) => request.method === 'PATCH')
+      .flush('boom', { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    httpMock.expectNone((request) => request.url === '/api/daily-balances');
   });
 
   it('should untick the checkbox again and say so when the patch fails', () => {
@@ -370,6 +422,7 @@ describe('HomeComponent', () => {
       corrections: [],
     });
     fixture.detectChanges();
+    flushReload(fixture, [balanceOn(1, { reviewed: true })]);
 
     expect(fixture.nativeElement.querySelector('.day-panel')).not.toBeNull();
     // A settled day takes no correction, so the button the open day offered is gone with the tick.
@@ -395,9 +448,28 @@ describe('HomeComponent', () => {
         corrections: [],
       });
       fixture.detectChanges();
+      flushReload(fixture, [balanceOn(1, { reviewed })]);
 
       expect(!!fixture.nativeElement.querySelector('.day-panel .add-correction')).toBe(!reviewed);
     }
+  });
+
+  /**
+   * A correction written, edited, moved or deleted in the panel moves this day's balance and every
+   * projected day's after it, so the panel says as much and the list reads its figures again.
+   */
+  it('should read the balances again when the panel says a correction moved them', () => {
+    const fixture = render([balanceOn(1), balanceOn(2, { predicted: true })]);
+    openFirstDay(fixture);
+
+    fixture.debugElement
+      .query((node) => node.name === 'app-day-details-panel')
+      .componentInstance.balancesChanged.emit();
+    fixture.detectChanges();
+
+    flushReload(fixture, [balanceOn(1), balanceOn(2, { predicted: true, balance: 654000 })]);
+
+    expect(fixture.nativeElement.textContent).toContain(`654${NBSP}000`);
   });
 
   it('should close the panel and go back to the placeholder', () => {
@@ -757,6 +829,10 @@ describe('HomeComponent', () => {
       expect(drag.movedAway()).toEqual({ id: 3, fromKey: from.date, comment: 'készpénz' });
       // The gesture is over as soon as the row was let go, whatever the answer turns out to be.
       expect(drag.dragged()).toBeNull();
+
+      // The correction counts against another day now, and every projected day after either of
+      // them has been worked out again.
+      flushReload(fixture, [from, balanceOn(2)]);
     });
 
     it('should say so in Hungarian when the move fails, leaving the correction where it is', () => {

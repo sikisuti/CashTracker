@@ -49,6 +49,9 @@ class DailyBalanceServiceTest {
     @Mock
     private UnpairedSpendService unpairedSpend;
 
+    @Mock
+    private BalanceRecalculationService recalculation;
+
     @InjectMocks
     private DailyBalanceService service;
 
@@ -840,5 +843,88 @@ class DailyBalanceServiceTest {
         assertThat(service.findUpcomingCorrections(DATE, "  ")).isEmpty();
 
         verify(correctionRepository, never()).findUnclaimedFrom(any(), any());
+    }
+
+    /**
+     * Every write to a correction, and the review tick, leave the days ahead worked out again --
+     * each of them changes something a projected balance is made of. The recalculation itself is
+     * {@code BalanceRecalculationService}'s, and tested there; what is asserted here is only that
+     * it is asked for, once, by each of the writes that has to ask.
+     */
+    @Test
+    void worksTheDaysAheadOutAgainAfterAddingACorrection() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(storedDay(false)));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.addCorrection(DATE, NEW_CORRECTION);
+
+        verify(recalculation).recalculate();
+    }
+
+    @Test
+    void worksTheDaysAheadOutAgainAfterEditingACorrection() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+        when(categoryRepository.findByName("Elelmiszer")).thenReturn(Optional.of(new Category("Elelmiszer")));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.updateCorrection(DATE, 3L, NEW_CORRECTION);
+
+        verify(recalculation).recalculate();
+    }
+
+    @Test
+    void worksTheDaysAheadOutAgainAfterMovingACorrection() {
+        DailyBalance day = storedDay(false);
+        DailyBalance target = new DailyBalance(DATE.plusDays(1), 4000, false, true, false);
+        ReflectionTestUtils.setField(target, "id", 44L);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(repository.findByDate(DATE.plusDays(1))).thenReturn(Optional.of(target));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+        when(correctionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.moveCorrection(DATE, 3L, DATE.plusDays(1));
+
+        verify(recalculation).recalculate();
+    }
+
+    @Test
+    void worksTheDaysAheadOutAgainAfterDeletingACorrection() {
+        DailyBalance day = storedDay(false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(correctionRepository.findById(3L)).thenReturn(Optional.of(correctionOf(day)));
+
+        assertThat(service.deleteCorrection(DATE, 3L)).isTrue();
+
+        verify(recalculation).recalculate();
+    }
+
+    /**
+     * A tick decides whether the week ending on that day may be sampled as history, so it can move
+     * every projected day after it -- see {@code ExpectedMovement}.
+     */
+    @Test
+    void worksTheDaysAheadOutAgainAfterADayIsReviewed() {
+        DailyBalance day = new DailyBalance(DATE, 4818549, false, false, false);
+        when(repository.findByDate(DATE)).thenReturn(Optional.of(day));
+        when(repository.save(day)).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.setReviewed(DATE, true);
+
+        verify(recalculation).recalculate();
+    }
+
+    /** Nothing was written, so there is nothing to work out again. */
+    @Test
+    void worksNothingOutAgainWhenTheWriteFoundNothingToChange() {
+        when(repository.findByDate(DATE)).thenReturn(Optional.empty());
+
+        assertThat(service.setReviewed(DATE, true)).isEmpty();
+        assertThat(service.deleteCorrection(DATE, 3L)).isFalse();
+        assertThat(service.addCorrection(DATE, NEW_CORRECTION)).isEmpty();
+
+        verify(recalculation, never()).recalculate();
     }
 }

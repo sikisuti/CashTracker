@@ -51,6 +51,15 @@ export class DayDetailsPanelComponent {
   readonly day = input.required<DayEntry>();
   readonly closed = output<void>();
 
+  /**
+   * Said after every write to a correction, so the list beside the panel reads its balances again.
+   * Every one of those writes has the server work out the balance of each day nobody has checked
+   * afresh -- a correction is part of what such a day is worth -- so what changes is never only
+   * this day. The panel itself has no business reloading for it: it knows what became of the row,
+   * and the figures that moved are the list's to show.
+   */
+  readonly balancesChanged = output<void>();
+
   protected readonly formats = FORMATS;
 
   private readonly dailyBalanceService = inject(DailyBalanceService);
@@ -174,6 +183,16 @@ export class DayDetailsPanelComponent {
    * flag and not the entry object, so a tick on any other row still changes nothing here.
    */
   protected readonly reviewed = computed(() => this.day().balance?.reviewed ?? false);
+
+  /**
+   * The day's stored figures as the list holds them, which is what the summary shows. The list is
+   * what reads them again after a write -- every correction written here moves this day's balance
+   * and that of every unreviewed day after it -- whereas the loaded day is the snapshot the panel
+   * opened on, and would go on naming the balance the day had before the correction was added to
+   * it. The reviewed flag is read off the list for its own version of the same reason, just
+   * above.
+   */
+  protected readonly balance = computed(() => this.day().balance);
   /** Bumped by the retry button, so the effect runs again for an unchanged day. */
   private readonly retries = signal(0);
 
@@ -279,6 +298,9 @@ export class DayDetailsPanelComponent {
     const edited = this.edited();
     this.editor.set(null);
     this.claiming.set(null);
+    // The row is the panel's to place; what it is worth reaches the balances of this day and of
+    // every projected day after it, which the list beside us shows.
+    this.balancesChanged.emit();
 
     if (edited) {
       this.replace(stored);
@@ -572,7 +594,8 @@ export class DayDetailsPanelComponent {
   /**
    * Runs one edit to a single correction. The day is not reloaded either way: the rest of it is
    * unchanged, and what became of that one row is already known -- either from the stored row that
-   * came back, or, for a delete, from the row no longer being there.
+   * came back, or, for a delete, from the row no longer being there. The list is told all the same
+   * ({@link balancesChanged}): the balances are not this panel's to show.
    */
   private edit<T>(
     request: Observable<T>,
@@ -587,6 +610,7 @@ export class DayDetailsPanelComponent {
       next: (answer) => {
         this.editing.set(null);
         apply(answer);
+        this.balancesChanged.emit();
       },
       // Nothing was written, so the row is left as it was and the edit can be tried again.
       error: () => {

@@ -1,6 +1,7 @@
 package com.cashtracker.excelimport;
 
 import com.cashtracker.category.CategoryMatcher;
+import com.cashtracker.dailybalance.BalanceRecalculationService;
 import com.cashtracker.dailybalance.DailyBalance;
 import com.cashtracker.dailybalance.DailyBalanceRepository;
 import com.cashtracker.settings.MissingSettingException;
@@ -48,14 +49,17 @@ public class ExcelImportService {
     private final CategoryMatcher categoryMatcher;
     private final TransactionRepository transactionRepository;
     private final DailyBalanceRepository dailyBalanceRepository;
+    private final BalanceRecalculationService recalculation;
 
     ExcelImportService(TransactionExcelParser parser, SettingsService settings, CategoryMatcher categoryMatcher,
-            TransactionRepository transactionRepository, DailyBalanceRepository dailyBalanceRepository) {
+            TransactionRepository transactionRepository, DailyBalanceRepository dailyBalanceRepository,
+            BalanceRecalculationService recalculation) {
         this.parser = parser;
         this.settings = settings;
         this.categoryMatcher = categoryMatcher;
         this.transactionRepository = transactionRepository;
         this.dailyBalanceRepository = dailyBalanceRepository;
+        this.recalculation = recalculation;
     }
 
     /**
@@ -67,6 +71,14 @@ public class ExcelImportService {
      * <p>Taken a day at a time, because the day is the unit a row is recognised in: what the
      * database already holds for a day is read once for the whole of it, however many rows the file
      * files there, and so is the day itself.
+     *
+     * <p>An import that stored anything ends by working the unreviewed days out again
+     * ({@link BalanceRecalculationService}), which is where the balances of the days it wrote to
+     * come from. This stores movements and no balances -- that is all the export holds -- and the
+     * recalculation adds them up from the last reviewed day forward, so a day the bank has booked
+     * to stops carrying the figure it was once projected to have. Those rows also become the
+     * history later projections are averaged over. A file every row of which was already held
+     * changes neither, and so leaves the figures alone.
      */
     @Transactional
     public ExcelImportResult importTransactions(InputStream input) {
@@ -127,7 +139,12 @@ public class ExcelImportService {
             }
         }
 
-        importedDays.stream().max(Comparator.naturalOrder()).ifPresent(this::settleDaysUpTo);
+        if (!importedDays.isEmpty()) {
+            settleDaysUpTo(importedDays.stream().max(Comparator.naturalOrder()).orElseThrow());
+            // After the days are settled, so the walk starts where the projection now does rather
+            // than at a day this import has just made an account of what happened.
+            recalculation.recalculate();
+        }
 
         log.info("Imported {} transactions over {} days, skipped {} already stored",
                 imported, importedDays.size(), skipped);
@@ -151,9 +168,9 @@ public class ExcelImportService {
      * to, and not the ones between and before them that it had nothing to say about. Days after it
      * are left alone: those are still the future as far as the bank is concerned.
      *
-     * <p>A settled day keeps whatever balance it was projected to have. Nothing here works one out;
-     * what changes is that the figure stops being labelled a projection and the day becomes one to
-     * review.
+     * <p>Nothing here works a balance out. What changes is that the figure stops being labelled a
+     * projection and the day becomes one to review; the figure itself is the recalculation's to
+     * work out from the transactions, at the end of the import.
      *
      * <p>Only called when something was imported. A file whose rows are all stored already settles
      * nothing, because whichever import first took those rows settled their days then.
@@ -246,8 +263,9 @@ public class ExcelImportService {
      * <p>A created day is <em>not</em> predicted. Predicted marks a day the app projected -- a
      * future one, with nothing in it to check; a day the bank has booked transactions to is one
      * that happened, so it is a settled day and reviewable like any other. Its balance is the last
-     * known one carried forward, because the export lists movements and not balances, and
-     * {@code balanceSetManually} stays false to say that figure is not one anybody typed in.
+     * known one carried forward, the export listing movements and not balances -- a starting figure
+     * the recalculation at the end of the import replaces with the sum of what was booked. And
+     * {@code balanceSetManually} stays false to say the figure is not one anybody typed in.
      */
     private DailyBalance createDay(LocalDate date) {
         return dailyBalanceRepository.save(new DailyBalance(

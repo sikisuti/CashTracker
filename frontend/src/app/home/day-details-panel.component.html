@@ -16,18 +16,19 @@
         <button type="button" class="retry" (click)="retry()">Újrapróbálkozás</button>
       </p>
     } @else if (details(); as detail) {
+      <!-- The list's figures, not the loaded day's, for the reason the reviewed chip below reads
+           the list's flag: a correction written here moves this day's balance, and the loaded day
+           is the snapshot the panel opened on. The list reads them again and hands them down. -->
       <section class="summary">
         <span class="label">Napi egyenleg</span>
-        <span class="balance" [class.predicted]="detail.balance.predicted">
-          {{
-            detail.balance.balance | currency: formats.currency : 'symbol' : formats.currencyDigits
-          }}
+        <span class="balance" [class.predicted]="balance()?.predicted">
+          {{ balance()?.balance | currency: formats.currency : 'symbol' : formats.currencyDigits }}
         </span>
         <span class="flags">
-          @if (detail.balance.predicted) {
+          @if (balance()?.predicted) {
             <span class="flag predicted">becsült</span>
           }
-          @if (detail.balance.balanceSetManually) {
+          @if (balance()?.balanceSetManually) {
             <span class="flag manual">kézi</span>
           }
           <!-- The list's flag, as the edits below go by: the loaded day is a snapshot from before

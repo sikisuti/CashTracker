@@ -128,6 +128,23 @@ describe('DayDetailsPanelComponent', () => {
     ]);
   });
 
+  /**
+   * The summary reads the list's figures, not the loaded day's, for the reason the reviewed chip
+   * does: a correction written here moves this day's balance and the list reads it back, while the
+   * loaded day is the snapshot the panel opened on and would go on naming the older figure.
+   */
+  it('should summarise the balance the list holds rather than the one it loaded with', () => {
+    const fixture = render(details());
+
+    fixture.componentRef.setInput('day', {
+      ...day(),
+      balance: { ...day().balance!, balance: 4321000 },
+    });
+    fixture.detectChanges();
+
+    expect(textOf(fixture, '.summary .balance')).toBe(`4${NBSP}321${NBSP}000${NBSP}Ft`);
+  });
+
   it('should list the transactions of the day', () => {
     const fixture = render(
       details({
@@ -2118,6 +2135,98 @@ describe('DayDetailsPanelComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.status.error')).toBeNull();
+  });
+
+  /**
+   * Every write to a correction has the server work out the balance of each projected day again --
+   * a correction standing on such a day is part of what it is worth. The panel does not reload for
+   * that: it knows what became of the row, and the figures that moved are the month list's to
+   * show, so it says only that they moved.
+   */
+  describe('telling the list its balances moved', () => {
+    const openDay = () =>
+      details({
+        balance: {
+          date: key,
+          balance: 4818549,
+          balanceSetManually: false,
+          predicted: false,
+          reviewed: false,
+          unpairedSpend: 0,
+        },
+        corrections: [
+          {
+            id: 3,
+            category: 'Élelmiszer',
+            comment: 'korrekció 3',
+            amount: -500,
+            onlyMove: false,
+            generated: false,
+            pairedTransactionIds: [],
+          },
+        ],
+      });
+
+    it('should say so after a correction is written from the form', () => {
+      const fixture = render(openDay());
+      const changed = vi.fn();
+      fixture.componentInstance.balancesChanged.subscribe(changed);
+
+      fixture.nativeElement.querySelector('.summary .add-correction').click();
+      fixture.detectChanges();
+      httpMock.expectOne('/api/categories').flush([{ id: 1, name: 'Élelmiszer' }]);
+      fixture.detectChanges();
+
+      fixture.debugElement
+        .query((node) => node.name === 'app-correction-dialog')
+        .componentInstance.saved.emit({
+          id: 11,
+          category: 'Élelmiszer',
+          comment: 'készpénz',
+          amount: -500,
+          onlyMove: false,
+          generated: false,
+          pairedTransactionIds: [],
+        });
+      fixture.detectChanges();
+
+      expect(changed).toHaveBeenCalledTimes(1);
+      // And still no reload of the day: the row is the panel's own to place.
+      httpMock.expectNone(url);
+    });
+
+    it('should say so after a correction is deleted', () => {
+      const fixture = render(openDay());
+      const changed = vi.fn();
+      fixture.componentInstance.balancesChanged.subscribe(changed);
+
+      fixture.nativeElement.querySelector('.corrections .delete-correction').click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/3`)
+        .flush(null, { status: 204, statusText: 'No Content' });
+      fixture.detectChanges();
+
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    /** Nothing was written, so no balance moved and there is nothing to read again. */
+    it('should say nothing when the write does not land', () => {
+      const fixture = render(openDay());
+      const changed = vi.fn();
+      fixture.componentInstance.balancesChanged.subscribe(changed);
+
+      fixture.nativeElement.querySelector('.corrections .delete-correction').click();
+      fixture.detectChanges();
+
+      httpMock
+        .expectOne(`/api/daily-balances/${key}/corrections/3`)
+        .flush('boom', { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(changed).not.toHaveBeenCalled();
+    });
   });
 
   it('should report a close back to its host', () => {

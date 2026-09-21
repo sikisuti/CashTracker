@@ -77,6 +77,28 @@ public interface CorrectionRepository extends JpaRepository<Correction, Long> {
     List<Correction> findUnclaimedFrom(String category, LocalDate fromInclusive);
 
     /**
+     * Every day's corrections added up -- what they add to that day's balance.
+     *
+     * <p>What a predicted day is worth is the day before plus what it is expected to move by plus
+     * this ({@link com.cashtracker.dailybalance.BalanceRecalculationService}), so this is read for
+     * the whole table at once: a recalculation walks every predicted day there is.
+     *
+     * <p>The ones marked <em>only move</em> are left out. Such a correction is not new money -- it
+     * files money the day already holds under another category, which is what the form that writes
+     * one says of it -- so counting it would move the balance by an amount nothing was paid.
+     *
+     * <p>Days holding no correction that counts are absent from the result rather than zero, as in
+     * every other grouped total here.
+     */
+    @Query("""
+            select new com.cashtracker.transaction.DailyAmountSum(c.dailyBalance.id, sum(c.amount))
+            from Correction c
+            where c.onlyMove = false
+            group by c.dailyBalance.id
+            """)
+    List<DailyAmountSum> sumAmountsPerDay();
+
+    /**
      * Every day's <em>paired</em> corrections added up -- the ones re-categorising at least one of
      * that day's transactions. The other half of the day list's spending column: subtracted from
      * the day's transaction total, it leaves the spending no correction accounts for.
