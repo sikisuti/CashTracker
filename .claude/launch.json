@@ -8,6 +8,12 @@
       "port": 4200
     },
     {
+      "name": "cashtracker",
+      "runtimeExecutable": "mvn",
+      "runtimeArgs": ["spring-boot:run"],
+      "port": 8090
+    },
+    {
       "name": "cashtracker-preview",
       "runtimeExecutable": "mvn",
       "runtimeArgs": [

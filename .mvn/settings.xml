@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This project's Maven settings, picked up through .mvn/maven.config in place of ~/.m2/settings.xml.
+     Deliberately empty: the user-level file routes every download through a company Nexus that
+     another project needs and this one does not, so here Maven falls back to Maven Central. The
+     local repository is still the usual ~/.m2/repository. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                              https://maven.apache.org/xsd/settings-1.0.0.xsd">
+</settings>
