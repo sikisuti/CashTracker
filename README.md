@@ -31,6 +31,29 @@ npm start
 The backend must be running separately (`mvn spring-boot:run`) for the proxy to have something to
 talk to.
 
+## Installing
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\build-dist.ps1 -InstallTo C:\Apps\CashTracker
+```
+
+This builds `target\dist\CashTracker` (and a zip of it): the app, its own Java runtime, and two
+launchers. `-InstallTo` then installs it into the given folder — the next build wipes `target\`, so
+the app is not meant to run from there. Put shortcuts to the launchers where you like:
+
+- **Start CashTracker.cmd** starts the app in the background and opens it in the default browser
+  once it is up (or just opens it, if it is running already).
+- **Stop CashTracker.cmd** shuts it down.
+
+The app listens on `http://localhost:8090`, from this machine only, and logs to the folder's
+`logs\`. To upgrade, run the same command again: if the installed app is running it is stopped,
+its program files are replaced and it is started again. Its `config\` and `logs\` are kept — when
+the build brings a different `config\application.yml`, it lands beside yours as
+`application.yml.new` — and the first start of a new version backs the database up to
+`~/.cashtracker/backups` first. A folder that holds anything other than an installation is
+refused. The build uses the JDK in `JAVA_HOME` unless given `-JdkHome`, and `-SkipTests` skips
+the tests.
+
 ## Database
 
 SQLite database file lives at `~/.cashtracker/cashtracker.db` and is created/migrated

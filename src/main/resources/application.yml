@@ -27,6 +27,23 @@ spring:
 
 server:
   port: 8090
+  # Loopback only: this is one person's finances on one machine, and nothing else -- the Angular
+  # dev server's proxy included -- needs to reach it from another interface. Without this Tomcat
+  # listens on every interface, which puts the whole API in front of the LAN and any VPN.
+  address: 127.0.0.1
+
+# What deploy/start.ps1 and deploy/stop.ps1 talk to: health to know when the app is up (the server
+# only opens its port once the context, Flyway included, has started), shutdown to stop it so that
+# Spring closes down in order -- on Windows killing the process skips every shutdown hook. Nothing
+# else is exposed, and the server above takes connections from this machine only.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,shutdown
+  endpoint:
+    shutdown:
+      access: unrestricted
 
 ---
 # The legacy import is a one-off job, not a server: it runs its CommandLineRunner and is done. With

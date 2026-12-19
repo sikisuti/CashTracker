@@ -39,6 +39,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-flyway</artifactId>
         </dependency>
+        <!-- /actuator/health and /actuator/shutdown, for the start and stop scripts in deploy/:
+             the first says when the app is up, the second stops it without killing the JVM. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
 
         <!-- SQLite driver + Hibernate community dialect. Not managed by Spring Boot's BOM:
              version pinned explicitly, and MUST match the hibernate-core version Spring Boot

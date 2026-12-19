@@ -16,6 +16,9 @@ Backend (run from repo root):
 - `mvn test -Dtest=ClassName` — run a single test class.
 - `mvn package` — full build producing `target/cashtracker-0.0.1-SNAPSHOT.jar` (runs the frontend
   build as part of `generate-resources`).
+- `powershell -ExecutionPolicy Bypass -File deploy\build-dist.ps1 [-SkipTests] [-JdkHome <jdk>] [-InstallTo <folder>]`
+  — the installable folder, `target\dist\CashTracker`, and a zip of it; with `-InstallTo`, also
+  installed or upgraded in place (see *Deployment* below).
 
 Frontend (run from `frontend/`):
 - `npm start` — Angular dev server on `http://localhost:4200` with `/api` proxied to `:8090`
@@ -40,6 +43,52 @@ after (same phase, later plugin declaration — order matters), `maven-resources
 `frontend/dist/frontend/browser` into `target/classes/static`. The result is one jar containing
 both the API and the compiled SPA. `src/main/resources/static/` in source control only holds a
 `.gitkeep` — the real content is generated, never edited directly.
+
+**Deployment**: the app is installed as a folder one person starts and stops by hand on their own
+Windows machine — no service, no installer, nothing registered. `deploy\build-dist.ps1` builds it:
+the jar (renamed `cashtracker.jar`), a Java runtime trimmed out of the JDK by `jlink` (`runtime\`,
+so the machine needs no Java of its own), the scripts in `deploy\`, and `deploy\config\application.yml`,
+the installation's own settings, read on top of the jar's because the scripts start the app with
+the folder as its working directory. The data is not in the folder: it stays in
+`%USERPROFILE%\.cashtracker`, so an upgrade is replacing the folder.
+
+`target\dist` is wiped by every build, so the app is not run from there: `-InstallTo <folder>`
+copies the build to where it lives. It refuses a folder inside `target\` and one that is neither
+empty nor an installation (no `cashtracker.jar`), and checks that before building. Over an
+installation, it asks the installed `common.ps1` (in a child PowerShell, so as not to dot-source
+its variables over the build's) whether that copy is running, stops it with its own `stop.ps1`,
+deletes and recopies the program files only (`$ProgramItems`: the runtime, the jar, the scripts),
+and starts it again only if it was running. `config\application.yml` is the installation's own and
+is kept; a build bringing a different one puts it beside it as `application.yml.new`. `logs\` and
+anything else in the folder are left alone.
+
+- `Start CashTracker.cmd` runs `start.ps1`, which starts `runtime\bin\java.exe -jar` in a hidden
+  console (stdout/stderr to `logs\console.*.log`, the PID to `cashtracker.pid`;
+  `--enable-native-access=ALL-UNNAMED` for the SQLite driver's DLL), polls `/actuator/health` until
+  it answers UP and opens `http://localhost:8090/` in the default browser. A start that fails
+  prints the last error in the log without its stack frames, and the `.cmd` keeps its window open.
+  Pressed while the app is up it only opens the page; pressed while it is starting it waits for
+  that start. Before starting a jar whose SHA-256 differs from the one it started last
+  (`.cashtracker\last-started-jar.sha256`) it copies the database to `.cashtracker\backups`, keeping
+  the newest ten: Flyway migrations only go forward.
+- `Stop CashTracker.cmd` runs `stop.ps1`: `POST /actuator/shutdown`, so Spring closes down in order
+  (killing a process on Windows skips every shutdown hook), and a kill only if the process is still
+  there 20 seconds later. A PID is trusted only while it belongs to the folder's own `java.exe`.
+- The scripts are plain ASCII, as Windows PowerShell 5.1 reads a script without a BOM in the ANSI
+  code page, and talk to `127.0.0.1` with the proxy turned off.
+
+Actuator exposes `health` and `shutdown` and nothing else, and `server.address` binds the app to
+`127.0.0.1` — in development too — so neither is reachable from another machine. (Hence
+`proxy.conf.json` targets `127.0.0.1`: `localhost` may resolve to `::1`, where nothing listens.) The `jlink`
+module list in `build-dist.ps1` is fixed, not computed: a dependency that needs a module it lacks
+fails only when that code runs, so after adding one, run `jdeps` again. Run over the jars
+themselves it stops at the first library declaring a module whose `requires` cannot be resolved
+(POI → `commons.math3`), with or without `--module-path`; what works is unpacking every
+`BOOT-INF\lib` jar and `BOOT-INF\classes` into directories of their own, deleting each
+`module-info.class` and `META-INF\versions`, and running `jdeps -s --ignore-missing-deps` over all
+the directories at once (slow: ~40 000 classes). It cannot see `jdk.localedata`, `jdk.charsets` or
+`jdk.zipfs`, which are loaded as services or through the file system API, so those stay in the
+list by hand.
 
 **Package-by-feature backend**: each package under `com.cashtracker` is a vertical slice
 (`transaction`, `category`, `dailybalance`, `correction`, `legacyimport`, `excelimport`,
