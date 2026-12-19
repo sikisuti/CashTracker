@@ -87,13 +87,21 @@ public interface CorrectionRepository extends JpaRepository<Correction, Long> {
      * files money the day already holds under another category, which is what the form that writes
      * one says of it -- so counting it would move the balance by an amount nothing was paid.
      *
+     * <p>Except where it claims transactions. What the day moved by is its transactions less what
+     * the corrections claiming any of them are worth ({@link #sumPairedAmountsPerDay}, which asks
+     * nothing about the flag), plus this -- so a paired correction left out here would take its
+     * transaction's money off the day altogether. A paired correction is never new money in the
+     * first place; adding it back is what puts its transaction's amount where it belongs. The
+     * savings transfers the CashCounter import brought in are exactly such rows, and each of them
+     * used to be a whole transfer missing from the balances after it.
+     *
      * <p>Days holding no correction that counts are absent from the result rather than zero, as in
      * every other grouped total here.
      */
     @Query("""
             select new com.cashtracker.transaction.DailyAmountSum(c.dailyBalance.id, sum(c.amount))
             from Correction c
-            where c.onlyMove = false
+            where c.onlyMove = false or c.pairedTransactions is not empty
             group by c.dailyBalance.id
             """)
     List<DailyAmountSum> sumAmountsPerDay();

@@ -32,9 +32,9 @@ import static org.mockito.Mockito.when;
  * database -- the same arrangement {@code BalancePredictionServiceTest} uses, and for the same
  * reason.
  *
- * <p>Every test opens with a {@link #reviewed} day, because that is what the walk builds on: it
- * starts at the earliest day nobody has checked, and a store whose first day is unreviewed has
- * nothing to work that day's figure out from.
+ * <p>Every test opens with the day the walk builds on: the earliest one stored is never written,
+ * nothing preceding it to work its figure out from. Most open with a {@link #reviewed} one, which
+ * is what a real database starts with.
  *
  * <p>Most of these tests store no history at all, which makes what a <em>projected</em> day is
  * expected to cost nought: {@link ExpectedMovement} stops its walk at the first month with no row
@@ -80,10 +80,10 @@ class BalanceRecalculationServiceTest {
     }
 
     @Test
-    void rewritesEveryUnreviewedDayFromTheFirstOne() {
+    void rewritesEveryDayAfterTheEarliestOne() {
         reviewed(LocalDate.of(2026, 9, 17), 500_000);
-        settled(LocalDate.of(2026, 9, 18), 0);
-        predicted(LocalDate.of(2026, 9, 19), 0);
+        reviewed(LocalDate.of(2026, 9, 18), 0);
+        settled(LocalDate.of(2026, 9, 19), 0);
         predicted(LocalDate.of(2026, 9, 20), 0);
 
         assertThat(service.recalculate()).isEqualTo(3);
@@ -92,22 +92,40 @@ class BalanceRecalculationServiceTest {
     }
 
     /**
-     * The whole point of the tick: a day checked against the bank keeps the figure it was checked
-     * at, and it is what the days after it are built on.
+     * The tick pins nothing: a reviewed day's figure is the day before's plus what was booked to
+     * it, like any other, so an edit made before it reaches it and every day after it.
      */
     @Test
-    void leavesAReviewedDayStandingAndBuildsTheDaysAfterItOnItsFigure() {
+    void worksAReviewedDayOutLikeAnyOtherAndCarriesOnThroughIt() {
         reviewed(LocalDate.of(2026, 9, 17), 500_000);
         spentOn(settled(LocalDate.of(2026, 9, 18), 0), -3_000);
         DailyBalance checked = reviewed(LocalDate.of(2026, 9, 19), 111_111);
+        spentOn(checked, -2_000);
         spentOn(settled(LocalDate.of(2026, 9, 20), 0), -1_000);
 
         service.recalculate();
 
-        assertThat(checked.getBalance()).isEqualTo(111_111);
-        assertThat(written()).doesNotContain(checked);
         assertThat(balanceOn(LocalDate.of(2026, 9, 18))).isEqualTo(497_000);
-        assertThat(balanceOn(LocalDate.of(2026, 9, 20))).isEqualTo(110_111);
+        assertThat(balanceOn(LocalDate.of(2026, 9, 19))).isEqualTo(495_000);
+        assertThat(balanceOn(LocalDate.of(2026, 9, 20))).isEqualTo(494_000);
+    }
+
+    /**
+     * A reviewed day moves by what was booked to it, never by a projection -- even one still
+     * carrying the predicted flag, which history would otherwise say something about here.
+     */
+    @Test
+    void movesAReviewedDayByItsTransactionsEvenWhenItIsStillMarkedPredicted() {
+        for (int monthsBack = 1; monthsBack <= ExpectedMovement.SAMPLES; monthsBack++) {
+            reviewedWeekAround(LocalDate.of(2026, 9, 18).minusMonths(monthsBack), -70_000);
+        }
+        DailyBalance before = reviewed(LocalDate.of(2026, 9, 17), 500_000);
+        DailyBalance checked = store(new DailyBalance(LocalDate.of(2026, 9, 18), 0, false, true, true));
+        spentOn(checked, -3_000);
+
+        service.recalculate();
+
+        assertThat(checked.getBalance()).isEqualTo(before.getBalance() - 3_000);
     }
 
     /**
@@ -121,12 +139,12 @@ class BalanceRecalculationServiceTest {
         for (int monthsBack = 1; monthsBack <= ExpectedMovement.SAMPLES; monthsBack++) {
             reviewedWeekAround(LocalDate.of(2026, 9, 18).minusMonths(monthsBack), -70_000);
         }
-        reviewed(LocalDate.of(2026, 9, 17), 500_000);
+        DailyBalance before = reviewed(LocalDate.of(2026, 9, 17), 500_000);
         spentOn(settled(LocalDate.of(2026, 9, 18), 0), -3_000);
 
         service.recalculate();
 
-        assertThat(balanceOn(LocalDate.of(2026, 9, 18))).isEqualTo(497_000);
+        assertThat(balanceOn(LocalDate.of(2026, 9, 18))).isEqualTo(before.getBalance() - 3_000);
     }
 
     /** A projected day has no transactions, so history is all there is to go on. */
@@ -137,12 +155,12 @@ class BalanceRecalculationServiceTest {
         for (int monthsBack = 1; monthsBack <= ExpectedMovement.SAMPLES; monthsBack++) {
             reviewedWeekAround(LocalDate.of(2026, 9, 18).minusMonths(monthsBack), -7_000);
         }
-        reviewed(LocalDate.of(2026, 9, 17), 500_000);
+        DailyBalance before = reviewed(LocalDate.of(2026, 9, 17), 500_000);
         correctionsOn(predicted(LocalDate.of(2026, 9, 18), 0), -20_000);
 
         service.recalculate();
 
-        assertThat(balanceOn(LocalDate.of(2026, 9, 18))).isEqualTo(479_000);
+        assertThat(balanceOn(LocalDate.of(2026, 9, 18))).isEqualTo(before.getBalance() - 21_000);
     }
 
     /** The balance stays a running total on projected days as it is on settled ones. */
@@ -253,10 +271,9 @@ class BalanceRecalculationServiceTest {
                 .containsExactly(LocalDate.of(2026, 9, 19));
     }
 
-    /** Every day checked against the bank: there is nothing here whose figure is ours to work out. */
+    /** The earliest day is never written, so a store of one day has nothing to work out. */
     @Test
-    void writesNothingWhenEveryStoredDayIsReviewed() {
-        reviewed(LocalDate.of(2026, 9, 16), 100);
+    void writesNothingWhenOnlyOneDayIsStored() {
         reviewed(LocalDate.of(2026, 9, 17), 200);
 
         assertThat(service.recalculate()).isZero();
@@ -331,7 +348,7 @@ class BalanceRecalculationServiceTest {
         corrections.put(day.getId(), amount);
     }
 
-    /** A day checked against the bank: the walk's anchor, never rewritten. */
+    /** A day somebody has gone over: it takes no edit, but its figure is worked out like any other. */
     private DailyBalance reviewed(LocalDate date, long balance) {
         return store(new DailyBalance(date, balance, false, false, true));
     }

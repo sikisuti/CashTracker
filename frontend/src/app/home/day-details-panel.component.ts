@@ -187,7 +187,7 @@ export class DayDetailsPanelComponent {
   /**
    * The day's stored figures as the list holds them, which is what the summary shows. The list is
    * what reads them again after a write -- every correction written here moves this day's balance
-   * and that of every unreviewed day after it -- whereas the loaded day is the snapshot the panel
+   * and that of every day after it -- whereas the loaded day is the snapshot the panel
    * opened on, and would go on naming the balance the day had before the correction was added to
    * it. The reviewed flag is read off the list for its own version of the same reason, just
    * above.

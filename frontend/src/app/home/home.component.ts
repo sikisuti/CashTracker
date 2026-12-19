@@ -259,8 +259,8 @@ export class HomeComponent {
   /**
    * Applies the new reviewed flag straight away so the checkbox never lags behind the pointer,
    * then rolls the row back to what it was if the write does not land. A tick that lands reads
-   * the list again: it pins this day's figure, and the unreviewed days after it are rebuilt on
-   * it.
+   * the list again: it decides whether the week ending on this day is sampled as history, which
+   * moves what every projected day after it is expected to cost.
    */
   protected setReviewed(day: DayEntry, event: Event): void {
     const previous = day.balance;
@@ -275,9 +275,8 @@ export class HomeComponent {
     this.dailyBalanceService.setReviewed(day.key, reviewed).subscribe({
       next: (stored) => {
         this.store(stored);
-        // A tick says the figure standing on this day is right, and the unreviewed days after it
-        // are built on that -- so the server has just worked them all out again, and the rest of
-        // the list is now behind.
+        // A tick decides whether the week ending on this day is sampled as history, so the server
+        // has just worked the projected days out again, and the rest of the list is now behind.
         this.reload();
       },
       error: () => {
@@ -349,8 +348,8 @@ export class HomeComponent {
     this.dailyBalanceService.moveCorrection(dragged.fromKey, dragged.id, day.key).subscribe({
       next: () => {
         this.correctionDrag.moved(dragged);
-        // The correction now counts against another day, so both days' balances and every
-        // unreviewed day after them have been worked out again.
+        // The correction now counts against another day, so both days' balances and every day
+        // after them have been worked out again.
         this.reload();
       },
       // Nothing was written, so the correction stays listed under the day it was dragged from.

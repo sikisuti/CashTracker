@@ -181,8 +181,8 @@ app's.
 A transaction is filed under its **booking date**, not the time it happened, and a booking date
 the database holds no `DailyBalance` for gets one created carrying the last known balance forward
 — the export lists movements, not balances. That carried-forward figure is only a starting point:
-the recalculation at the end of the import (below) adds the movements up from the last reviewed day
-and writes the real balance over it.
+the recalculation at the end of the import (below) adds the movements up day by day and writes the
+real balance over it.
 
 Nothing the import touches stays `predicted` — that flag marks a day the app projected ahead, and
 an export is the bank's account of what actually happened. So a day the import creates is settled
@@ -348,13 +348,10 @@ entered. It is no longer what the deletion keys on — the buffer is what protec
 but the day panel shows generated corrections as **ELŐREJELZETT**, since the next run replaces them
 and an edit made to one would not survive it.
 
-**Recalculating the balances of the days nobody has checked**: ticking a day reviewed is somebody
-saying that its balance agrees with the bank, so **a reviewed day is the anchor** — its figure is
-left exactly as it stands, and every day after it is that figure plus one day's movement at a time,
-until the next reviewed day takes over. An unreviewed day's balance, settled or projected, is
-nothing but that arithmetic, so it stops being true the moment the rows it is worked out from
-change. `BalanceRecalculationService` (in `dailybalance`, beside `ExpectedMovement` and
-`UnpairedSpendService`, which it reads) is the one thing that makes it true again, and three kinds
+**Recalculating the balances**: a day's balance is the day before's plus what the day moved by,
+all the way down the table, so a change to one day's movement is a change to every balance after
+it. `BalanceRecalculationService` (in `dailybalance`, beside `ExpectedMovement` and
+`UnpairedSpendService`, which it reads) is the one thing that works them out again, and three kinds
 of edit call it inside their own transaction, so a write that lands and a recalculation that does
 not cannot leave the figures saying something no rule accounts for:
 
@@ -365,47 +362,56 @@ not cannot leave the figures saying something no rule accounts for:
   to are settled. This is where those days' balances come from at all: an export holds movements
   and no balances. The rows are also the history a projection is averaged over. A file every row of
   which was already held changes neither and recalculates nothing.
-- **a day ticked reviewed or unticked**, which moves the anchor itself — and which separately
-  decides whether the week ending on that day may be sampled as history, so one tick can move every
-  day after it twice over.
+- **a day ticked reviewed or unticked**, which decides whether the week ending on that day may be
+  sampled as history, and so what every projected day after it is expected to cost.
+
+**A reviewed day is not an anchor.** The tick makes a day take no further edit — no correction, no
+pairing, no category picker — and makes it move by what was booked to it, never by a projection,
+even were it still flagged `predicted`. It does not pin the balance: a reviewed day's figure is
+worked out like any other, so an edit made before it (on a day unticked to take it) reaches it and
+every day after. That was the user's decision; a tick that pinned the figure left every day after
+an edit standing at its old balance, with nothing to say the two no longer added up.
 
 *What a day moves by* is *the figure the day list shows in its last column, plus what the day's
 corrections add*. The first half is `UnpairedSpendService`'s pair of readings (see *Unpaired
 spend*): a settled day's transactions less what the corrections claiming any of them are worth, and
-a projected day's `ExpectedMovement`, there being no transactions to read. Adding every correction
+a projected day's `ExpectedMovement`, there being no transactions to read. Adding the corrections
 back on top means a settled day moves by **its transactions plus whatever corrections claim none of
 them** — which is exactly what a correction is, a manual adjustment unless it is paired, and then
 only a re-filing of money the transactions already account for. A paired correction therefore
 cannot move a balance twice, and the step from one row's balance to the next is the figure the row
 itself names.
 
-*The walk* runs from the earliest day nobody has reviewed to the last day stored, and **no buffer
-applies**: the buffer is there to stop a projection run deleting a hand-entered correction, and
-those are entered on the days just ahead, so a recalculation that stopped short of them would never
-count them. It rewrites days and never creates one — the horizon and the recurring movements to
-fill it with come out of a predictions file, which is the projection's business. Three kinds of day
-inside it are read rather than written, each of them then the figure the days after it build on: a
-**reviewed** one, one whose **`balanceSetManually`** is set (somebody's own figure for a day still
-to come), and the **earliest day stored** when the walk starts there — nothing precedes it to build
-its own figure on, what the account opened at not being in the database. Only the days whose figure
+*The walk* runs over every day stored, and **no buffer applies**: the buffer is there to stop a
+projection run deleting a hand-entered correction, and those are entered on the days just ahead, so
+a recalculation that stopped short of them would never count them. It rewrites days and never
+creates one — the horizon and the recurring movements to fill it with come out of a predictions
+file, which is the projection's business. Two kinds of day are read rather than written, each of
+them then the figure the days after it build on: one whose **`balanceSetManually`** is set
+(somebody's own figure), and the **earliest day stored** — nothing precedes it to build its own
+figure on, what the account opened at not being in the database. Only the days whose figure
 actually moved are saved.
 
-Two consequences worth knowing. Unticking a day hands it back to the arithmetic, which may move it.
-And if the earliest days in the record were never ticked, the walk reaches back that far and
-rebuilds every day after them from their transactions — right where the record of those days is
-complete, and drifting from the figures the legacy import brought where it is not. Ticking the
-history reviewed is what pins it.
+The consequence worth knowing: the whole history is the transactions and corrections added up, so
+where the record of a stretch is incomplete, the balances after it drift from what the bank said
+until the next `balanceSetManually` day resets them. In the real database the CashCounter history
+adds up exactly from 2021-06-01 (a manual day) on; before it, 2020 to mid-2021 is short of
+transactions in places and its figures are rewritten by tens of thousands.
 
 The corrections are added up by `CorrectionRepository#sumAmountsPerDay`, grouped over the whole
 table as every per-day total here is. It leaves out the ones marked **only move**: such a
 correction is not new money, only money the day already holds filed under another category, which
-is what the form that writes one says of it.
+is what the form that writes one says of it. **Unless it claims transactions**: the first half has
+every paired correction taken off already, flag or no flag, so leaving one out here would take its
+transaction's money off the day altogether. The CashCounter import's savings transfers are paired
+only-move corrections, and before this each one was a whole transfer missing from every balance
+after it (millions, on the real database).
 
 One thing is duplicated on purpose. `BalancePredictionService` works out what a projected day moves
 by inside its own walk, from the definitions it is writing rather than from the corrections already
 stored — which comes to the same thing, since the day's corrections after a rewrite are exactly
 those. The two rewrite different days (that one the predicted ones past the buffer, this one every
-unreviewed day) but they have to agree on the figure.
+day) but they have to agree on the figure.
 
 **Savings**: `saving` holds what is put by *outside* the bank account the rest of this database
 tracks — a bond, a deposit, cash in a drawer. Nothing books a transaction for such money, so it
@@ -581,8 +587,8 @@ straight back to the panel's list and the form closes with it. A refused one lea
 stands, a comment away from being written out by hand instead.
 
 **The list reads its balances again after every write, and the panel does not.** A correction
-written, edited, paired, moved or deleted has the server work out the balance of every day nobody
-has checked afresh (see *Recalculating the balances of the days nobody has checked*), so what moved
+written, edited, paired, moved or deleted has the server work out every balance afresh (see
+*Recalculating the balances*), so what moved
 is never only the row the edit was made on — and neither is it only the day it was made on. The panel says so and no more,
 through a `balancesChanged` output, since it knows what became of the row and the figures are the
 list's to draw; the list answers by re-reading the range it is showing. The tick on the review

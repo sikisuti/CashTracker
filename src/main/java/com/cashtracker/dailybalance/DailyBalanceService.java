@@ -76,12 +76,12 @@ public class DailyBalanceService {
     /**
      * Marks a day reviewed (or not), returning empty when no balance row exists for it.
      *
-     * <p>The days after it are worked out again afterwards. A tick is not only a note that
-     * somebody checked the day: it says the figure standing there is right, which is what every
-     * unreviewed day after it is then built on, and it is also what lets the week ending on that
-     * day be sampled as history -- see {@link BalanceRecalculationService}. Unticking one hands
-     * that day back to the arithmetic. The day's own figure is read back after the recalculation,
-     * so what the checkbox gets is the day as it now stands.
+     * <p>The balances are worked out again afterwards. The tick does not pin the day's figure --
+     * that is the day before's plus what was booked to it, ticked or not -- but it is what lets the
+     * week ending on that day be sampled as history, which moves what every projected day after it
+     * is expected to cost, and a ticked day never moves by a projection itself. See
+     * {@link BalanceRecalculationService}. The day's own figure is read back after the
+     * recalculation, so what the checkbox gets is the day as it now stands.
      */
     @Transactional
     public Optional<DailyBalanceDto> setReviewed(LocalDate date, boolean reviewed) {
@@ -99,9 +99,9 @@ public class DailyBalanceService {
      * longer there, or a transaction that is not the day's own, is a bad request instead: the day
      * exists, the correction asked for is not one it can take.
      *
-     * <p>The unreviewed days from this one on are worked out again afterwards, as they are after
-     * every other write to a correction: a correction standing on a day nobody has checked is part
-     * of what that day's balance is made of. See {@link BalanceRecalculationService}.
+     * <p>The balances from this day on are worked out again afterwards, as they are after every
+     * other write to a correction: a correction is part of what its day's balance is made of, and
+     * so of every balance after it. See {@link BalanceRecalculationService}.
      *
      * <p>The correction claims the transactions the request names, and usually names none: pairing
      * is a separate edit, made from the panel once the row is on screen beside the day's
@@ -211,7 +211,7 @@ public class DailyBalanceService {
      * The join rows go with it: the entity is deleted through the persistence context rather than
      * in batch, so Hibernate clears the collection it owns first -- SQLite would not cascade it.
      * A reviewed day is a bad request, as it is for every other edit to that day's corrections.
-     * The unreviewed days are worked out again once it has gone, as after every other write to one.
+     * The balances are worked out again once it has gone, as after every other write to one.
      */
     @Transactional
     public boolean deleteCorrection(LocalDate date, long correctionId) {
@@ -292,7 +292,7 @@ public class DailyBalanceService {
     /**
      * The checks every edit to one stored correction shares: the day has to exist and still be
      * open, and the correction has to be one of its own. And the one thing every such edit leaves
-     * behind: the unreviewed days worked out again, whichever of the correction's fields moved --
+     * behind: the balances worked out again, whichever of the correction's fields moved --
      * its amount, the day it stands on, or what it claims, all three of which those balances are
      * built from ({@link BalanceRecalculationService}).
      */

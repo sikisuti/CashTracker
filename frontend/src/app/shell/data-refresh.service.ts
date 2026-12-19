@@ -13,7 +13,7 @@ import { Injectable, signal } from '@angular/core';
  * would have to be set and then cleared by somebody, with the question of who and when.
  *
  * <p>Ordinary edits a view makes itself -- ticking a day reviewed, adding a correction -- do not go
- * through here, although the server works every unreviewed day's balance out again for them: the
+ * through here, although the server works the balances out again for them: the
  * page that made the edit reads back what it needs (the month list re-reads its range quietly, and
  * hands the figures down to the day panel), and refreshing everything for them would throw away
  * work in progress elsewhere -- the panel would reload a day it already knows.

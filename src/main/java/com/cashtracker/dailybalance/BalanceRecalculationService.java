@@ -16,36 +16,42 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 
 /**
- * Works the balance of every day nobody has checked out again, from what the database now holds.
+ * Works the balance of every day out again, from what the database now holds.
  *
- * <p><b>A reviewed day is the anchor.</b> Ticking a day reviewed is somebody saying its balance
- * agrees with the bank, so that figure is left exactly as it stands and every day after it is
- * built on it, one day's movement at a time, until the next reviewed day takes over. An unreviewed
- * day's balance, settled or projected, is nothing but that arithmetic, so it stops being true the
- * moment any of the rows it is worked out from change -- and several ordinary edits change them:
+ * <p><b>A day's balance is the day before's plus what the day moved by</b>, all the way down the
+ * table. So a change to one day's movement is a change to every balance after it, and several
+ * ordinary edits change one:
  *
  * <ul>
  *   <li>a correction written, rewritten, moved to another day or deleted;
- *   <li>a bank export imported, which is what an unreviewed settled day's movement is made of, and
- *       which also settles the days it reached;
- *   <li>a day ticked reviewed or unticked, which is what decides where the arithmetic is anchored
- *       -- and, on top of that, whether the week ending on that day may be sampled as history at
- *       all (see {@link ExpectedMovement}).
+ *   <li>a bank export imported, which is what a settled day's movement is made of, and which also
+ *       settles the days it reached;
+ *   <li>a day ticked reviewed or unticked, which decides whether the week ending on that day may be
+ *       sampled as history (see {@link ExpectedMovement}) -- and so what every projected day after
+ *       it is expected to cost.
  * </ul>
  *
  * <p>Each of those calls {@link #recalculate()} inside its own transaction, so what is stored and
  * what is shown cannot come apart: a write that lands and a recalculation that does not would
  * leave the figures saying something no rule in the app accounts for.
  *
+ * <h2>A reviewed day is not an anchor</h2>
+ *
+ * <p>The tick says a day was gone over: it takes no further edit, and its movement is what was
+ * booked to it, never a projection. It does not pin the balance. A reviewed day's figure is worked
+ * out like any other, so an edit made to a day before it -- once that day is unticked to take it --
+ * reaches it and every day after. What pins a figure is {@code balanceSetManually}, somebody's own
+ * balance typed in for a day.
+ *
  * <h2>What a day moves by</h2>
  *
- * <p>The figure the day list shows in its last column, plus what the day's corrections add. The
- * first half is {@link UnpairedSpendService}'s: a settled day's transactions less what the
- * corrections claiming any of them are worth, and for a projected day -- which has no transactions
- * -- what days around that time of the month have historically cost. The second is the corrections
- * themselves. Put together, a settled day moves by its transactions plus whatever corrections
- * claim none of them, which is what a correction is: a manual adjustment, unless it is paired, and
- * then it only re-files money the transactions already account for.
+ * <p>Its transactions plus whatever corrections claim none of them, those marked <em>only
+ * move</em> left out. That is what a correction is: a manual adjustment unless it is paired, and
+ * then it only re-files money the transactions already account for. It is put together from
+ * {@link UnpairedSpendService}'s figure, which is the day list's last column -- the transactions
+ * less what the corrections claiming any of them are worth -- and the corrections added back on
+ * top ({@link CorrectionRepository#sumAmountsPerDay}). A projected day has no transactions, so its
+ * first half is what days around that time of the month have historically cost instead.
  *
  * <h2>The buffer does not apply here</h2>
  *
@@ -53,9 +59,8 @@ import java.util.TreeMap;
  * The buffer is there to stop a run <em>deleting</em> corrections somebody entered by hand, and
  * those are entered on the days just ahead -- exactly the days it protects. Nothing is deleted
  * here, and a correction whose day's balance never moved would be a correction with no effect, so
- * a recalculation covers every unreviewed day there is. The practical upshot is that the step at
- * the buffer's edge that a projection run leaves behind is worked out away by the first edit after
- * it.
+ * a recalculation covers every day there is. The practical upshot is that the step at the buffer's
+ * edge that a projection run leaves behind is worked away by the first edit after it.
  *
  * <p>Days are rewritten, never created: the horizon and the recurring movements to fill it with
  * come out of a predictions file, which is the projection's business. This only restates the days
@@ -78,25 +83,19 @@ public class BalanceRecalculationService {
     }
 
     /**
-     * Rewrites the balance of every unreviewed day from the first one on, and says how many
-     * changed.
+     * Rewrites the balance of every day after the earliest one stored, and says how many changed.
      *
-     * <p>The walk starts at the earliest day nobody has reviewed and runs to the last day stored,
-     * taking the balance of the day before it as what to build on. Everything before that has been
-     * checked against the bank and is not read again.
+     * <p>The earliest day stands as it is and the walk begins the day after: nothing precedes it to
+     * build its figure on -- what the account opened at is not in the database.
      *
-     * <p>Two kinds of day inside the walk are read rather than written. A <b>reviewed</b> one is
-     * somebody's word that the figure is right, which is the whole point of the tick; one whose
-     * <b>{@code balanceSetManually}</b> is set is somebody's own figure for a day still to come.
-     * Either way the balance found there is what the days after it build on, so such a figure
-     * shifts everything following it rather than being worked away.
+     * <p>A day whose <b>{@code balanceSetManually}</b> is set is read rather than written. It is
+     * somebody's own figure, and the balance found there is what the days after it build on, so it
+     * shifts everything following it rather than being worked away. A reviewed day is written like
+     * any other -- see the class comment.
      *
-     * <p>So is the earliest day stored, when the walk starts there: nothing precedes it to build
-     * its figure on -- what the account opened at is not in the database -- so it stands as it is
-     * and the walk begins the day after.
-     *
-     * <p>Only the days whose figure actually moved are saved. Most edits shift a handful and leave
-     * a year of days as they were, and there is no sense writing four hundred rows to change six.
+     * <p>Only the days whose figure actually moved are saved. Most edits shift a stretch of days and
+     * leave the rest as they were, and there is no sense writing thousands of rows to change a few
+     * hundred.
      */
     @Transactional
     public int recalculate() {
@@ -107,10 +106,8 @@ public class BalanceRecalculationService {
 
         NavigableMap<LocalDate, DailyBalance> days = new TreeMap<>();
         dailyBalanceRepository.findAll().forEach(day -> days.put(day.getDate(), day));
-
-        LocalDate origin = firstUnreviewedDay(days);
-        if (origin == null) {
-            // Every day stored has been checked, so there is nothing here to work out.
+        if (days.size() < 2) {
+            // The earliest day is never written, so with no day after it there is nothing to do.
             return 0;
         }
 
@@ -118,15 +115,10 @@ public class BalanceRecalculationService {
         ExpectedMovement expected = ExpectedMovement.over(days, spend);
         Map<LocalDate, Long> corrections = correctionsByDate(days);
 
-        Map.Entry<LocalDate, DailyBalance> dayBefore = days.lowerEntry(origin);
-        // Nothing before the first unreviewed day means nothing to build its own figure on, so it
-        // is left standing and taken as the anchor instead -- see the note above.
-        long balance = dayBefore == null ? days.get(origin).getBalance() : dayBefore.getValue().getBalance();
-        LocalDate from = dayBefore == null ? origin.plusDays(1) : origin;
-
+        long balance = days.firstEntry().getValue().getBalance();
         List<DailyBalance> changed = new ArrayList<>();
-        for (DailyBalance day : days.tailMap(from, true).values()) {
-            if (day.isReviewed() || day.isBalanceSetManually()) {
+        for (DailyBalance day : days.tailMap(days.firstKey(), false).values()) {
+            if (day.isBalanceSetManually()) {
                 balance = day.getBalance();
                 continue;
             }
@@ -139,25 +131,27 @@ public class BalanceRecalculationService {
         }
 
         dailyBalanceRepository.saveAll(changed);
-        log.debug("Recalculated the unreviewed days from {}, rewriting {} balance(s)", from, changed.size());
+        log.debug("Recalculated the balances after {}, rewriting {}", days.firstKey(), changed.size());
         return changed.size();
     }
 
     /**
-     * What a day moved by before its own corrections are counted: its transactions on a settled
-     * day, and on a projected one -- which has none -- what days around that time of the month have
-     * historically cost.
+     * What a day moved by before its own corrections are counted: its transactions, less what the
+     * corrections claiming any of them are worth -- and on a projected day, which has no
+     * transactions, what days around that time of the month have historically cost.
+     *
+     * <p>A reviewed day is never taken as projected, whatever its flag says: somebody went over what
+     * was booked to it, and that is what it moved by.
      *
      * <p>Both come from {@link UnpairedSpendService}, which is the same pair of readings the day
      * list shows in its last column, so the step from one day's balance to the next is the figure
-     * the row beside it names. A settled day's is its transactions less what the corrections
-     * claiming any of them are worth, and those corrections are added straight back on by the
-     * caller: a paired correction only re-files money the transactions already account for, so it
-     * must not move the balance twice.
+     * the row beside it names. The corrections claiming transactions are added straight back on by
+     * the caller: a paired correction only re-files money the transactions already account for, so
+     * it must not move the balance twice -- nor take it away.
      */
     private static long movementOf(
             DailyBalance day, Map<Long, Long> spend, ExpectedMovement expected) {
-        return day.isPredicted()
+        return day.isPredicted() && !day.isReviewed()
                 ? expected.on(day.getDate())
                 : spend.getOrDefault(day.getId(), 0L);
     }
@@ -179,14 +173,5 @@ public class BalanceRecalculationService {
             }
         }
         return byDate;
-    }
-
-    /** The earliest day nobody has reviewed, or null when every stored day has been. */
-    private static LocalDate firstUnreviewedDay(NavigableMap<LocalDate, DailyBalance> days) {
-        return days.values().stream()
-                .filter(day -> !day.isReviewed())
-                .map(DailyBalance::getDate)
-                .findFirst()
-                .orElse(null);
     }
 }

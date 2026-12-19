@@ -72,10 +72,10 @@ public class ExcelImportService {
      * database already holds for a day is read once for the whole of it, however many rows the file
      * files there, and so is the day itself.
      *
-     * <p>An import that stored anything ends by working the unreviewed days out again
+     * <p>An import that stored anything ends by working the balances out again
      * ({@link BalanceRecalculationService}), which is where the balances of the days it wrote to
      * come from. This stores movements and no balances -- that is all the export holds -- and the
-     * recalculation adds them up from the last reviewed day forward, so a day the bank has booked
+     * recalculation adds them up day by day from the earliest one stored, so a day the bank has booked
      * to stops carrying the figure it was once projected to have. Those rows also become the
      * history later projections are averaged over. A file every row of which was already held
      * changes neither, and so leaves the figures alone.

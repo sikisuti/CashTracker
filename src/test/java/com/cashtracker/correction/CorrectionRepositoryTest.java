@@ -343,6 +343,26 @@ class CorrectionRepositoryTest {
         assertThat(repository.sumAmountsPerDay()).contains(new DailyAmountSum(on.getId(), -20_000L));
     }
 
+    /**
+     * Except one that claims a transaction: the day's movement has that correction taken off its
+     * transactions already, so leaving it out here would take the transaction's money off the day
+     * altogether -- which is what every savings transfer the CashCounter import brought in did.
+     */
+    @Test
+    void countsAnOnlyMoveCorrectionThatClaimsATransaction() {
+        Category savings = category();
+        DailyBalance on = day(windowStart());
+        Transaction transfer = entityManager.persist(new Transaction(on, "Megtakaritas",
+                LocalDateTime.of(2026, 8, 19, 10, 30), -2_600_000, "1234", "Bank", "", savings));
+        entityManager.persist(new Correction(on, savings, "megtakaritas", -2_600_000, true, Set.of(transfer)));
+        entityManager.persist(new Correction(on, savings, "csak atsorolas", -500_000, true, Set.of()));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(repository.sumAmountsPerDay()).contains(new DailyAmountSum(on.getId(), -2_600_000L));
+    }
+
     /** A day whose every correction only re-files money is absent rather than zero. */
     @Test
     void omitsADayHoldingNothingButRefilings() {

@@ -67,7 +67,10 @@ class BalanceRecalculationSqliteTest {
 
     private Category category;
 
-    /** A reviewed day -- the walk's anchor -- then four projected ones at the same balance. */
+    /**
+     * A reviewed day -- the earliest stored, so the one the walk builds on -- then four projected
+     * ones at the same balance.
+     */
     private LocalDate first;
 
     @BeforeEach
@@ -189,14 +192,29 @@ class BalanceRecalculationSqliteTest {
         assertThat(balances()).containsExactly(500_000L, 496_500L, 496_500L, 496_500L, 496_500L);
     }
 
-    /** The tick is what pins a figure: the day keeps it, and the days after are built on it. */
+    /** The tick pins nothing: an edit before a reviewed day reaches it and every day after it. */
     @Test
-    void leavesAReviewedDayStandingAndBuildsTheDaysAfterItOnIt() {
+    void carriesAnEditOnThroughAReviewedDay() {
         service.setReviewed(first.plusDays(2), true);
 
         service.addCorrection(first.plusDays(1), request(-20_000));
 
-        assertThat(balances()).containsExactly(500_000L, 480_000L, 500_000L, 500_000L, 500_000L);
+        assertThat(balances()).containsExactly(500_000L, 480_000L, 480_000L, 480_000L, 480_000L);
+    }
+
+    /**
+     * A correction marked "only move" that claims a transaction still leaves that transaction's
+     * money on the day -- the savings transfers the CashCounter import brought in are such rows.
+     */
+    @Test
+    void movesTheDayByATransactionAnOnlyMoveCorrectionClaims() {
+        Transaction transfer = transaction(settle(first.plusDays(1)), -300_000);
+        entityManager.flush();
+
+        service.addCorrection(first.plusDays(1), new CorrectionRequest(
+                category.getName(), "megtakaritas", -300_000L, true, List.of(transfer.getId())));
+
+        assertThat(balances()).containsExactly(500_000L, 200_000L, 200_000L, 200_000L, 200_000L);
     }
 
     /** Replaces one of the seeded projected days with a settled one nobody has checked yet. */
