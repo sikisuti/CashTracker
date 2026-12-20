@@ -18,7 +18,9 @@ Backend (run from repo root):
   build as part of `generate-resources`).
 - `powershell -ExecutionPolicy Bypass -File deploy\build-dist.ps1 [-SkipTests] [-JdkHome <jdk>] [-InstallTo <folder>]`
   — the installable folder, `target\dist\CashTracker`, and a zip of it; with `-InstallTo`, also
-  installed or upgraded in place (see *Deployment* below).
+  installed or upgraded in place (see *Deployment* below). `-JdkHome` (default `JAVA_HOME`) must be
+  a JDK 25 or later — the `<java.version>` the jar is compiled for — and is the one Maven runs on
+  as well as the one `jlink` cuts the runtime from.
 
 Frontend (run from `frontend/`):
 - `npm start` — Angular dev server on `http://localhost:4200` with `/api` proxied to `:8090`

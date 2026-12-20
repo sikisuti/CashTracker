@@ -5,7 +5,7 @@ Angular single-page frontend as static resources from the same jar.
 
 ## Stack
 
-- **Backend**: Java 21, Spring Boot 4.1 (Web, Data JPA, Flyway), SQLite via the `xerial` JDBC
+- **Backend**: Java 25, Spring Boot 4.1 (Web, Data JPA, Flyway), SQLite via the `xerial` JDBC
   driver + Hibernate's community SQLite dialect.
 - **Frontend**: Angular 21, served through `HttpClient` against `/api/*`.
 - **Build**: Maven drives the whole pipeline — `frontend-maven-plugin` installs Node/npm and runs

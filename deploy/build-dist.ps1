@@ -12,8 +12,9 @@
     it either way: it lives in %USERPROFILE%\.cashtracker.
 
 .PARAMETER JdkHome
-    The JDK whose jlink builds the runtime, and so the Java version the app will run on (21 or
-    later). Defaults to JAVA_HOME.
+    The JDK that builds the jar and whose jlink builds the runtime, and so the Java version the app
+    will run on (25 or later, the release pom.xml compiles for). Defaults to JAVA_HOME; Maven is run
+    with JAVA_HOME pointed at it, so the two cannot be different JDKs.
 
 .PARAMETER SkipTests
     Passes -DskipTests to Maven.
@@ -35,6 +36,10 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
 $DistRoot = Join-Path $RepoRoot 'target\dist'
 $AppDir = Join-Path $DistRoot 'CashTracker'
+
+# The <java.version> in pom.xml: the jar is compiled for that release, so neither the JDK building it
+# nor the runtime linked to run it may be older.
+$RequiredJavaMajor = 25
 
 # What the app needs of the JDK: every module jdeps finds referenced from the jar's own classes and
 # the libraries in BOOT-INF\lib, plus three it cannot see, being loaded as services or through the
@@ -163,16 +168,22 @@ if (-not (Test-Path $Jlink)) { throw "No jlink.exe under $JdkHome -- is that a J
 $release = Get-Content (Join-Path $JdkHome 'release') -Raw
 if ($release -notmatch 'JAVA_VERSION="(\d+)') { throw "Cannot tell the Java version of $JdkHome." }
 $javaMajor = [int]$Matches[1]
-if ($javaMajor -lt 21) { throw "$JdkHome is Java $javaMajor; the app needs 21 or later." }
+if ($javaMajor -lt $RequiredJavaMajor) {
+    throw "$JdkHome is Java $javaMajor; the app needs $RequiredJavaMajor or later."
+}
 
 # --- the jar -------------------------------------------------------------------------------------
-# From the repo root, which is where .mvn\maven.config is read from.
+# From the repo root, which is where .mvn\maven.config is read from, and on the JDK checked above:
+# Maven runs on JAVA_HOME, which -JdkHome need not be.
 Push-Location $RepoRoot
+$previousJavaHome = $env:JAVA_HOME
 try {
+    $env:JAVA_HOME = $JdkHome
     $mavenArgs = @('clean', 'package')
     if ($SkipTests) { $mavenArgs += '-DskipTests' }
     Invoke-Native 'The Maven build' { mvn @mavenArgs }
 } finally {
+    $env:JAVA_HOME = $previousJavaHome
     Pop-Location
 }
 $builtJar = Get-ChildItem (Join-Path $RepoRoot 'target') -Filter 'cashtracker-*.jar' |
