@@ -1,5 +1,7 @@
 :host {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 /* Title on the left, the legend that decodes the strokes on the right -- the same line the month
@@ -82,10 +84,14 @@
 }
 
 /* The box the chart is measured against: the SVG is drawn at whatever size this ends up, rather
-   than scaled into a viewBox, which would stretch the labels and the strokes with it. */
+   than scaled into a viewBox, which would stretch the labels and the strokes with it. It takes
+   all the height the header and the status line leave, down to the foot of the window -- a taller
+   plot is a finer value axis -- and stops shrinking at a size the axis can still be read at, the
+   page scrolling past that instead. */
 .plot-box {
   position: relative;
-  height: clamp(18rem, 52vh, 30rem);
+  flex: 1 1 auto;
+  min-height: 18rem;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 0.75rem;
