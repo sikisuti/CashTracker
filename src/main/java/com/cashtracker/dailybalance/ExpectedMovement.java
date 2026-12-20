@@ -121,6 +121,8 @@ public final class ExpectedMovement {
             return 0;
         }
 
-        return samples.stream().mapToLong(Long::longValue).sum() / samples.size();
+        // Rounded half up for the reason each sample is: long division would truncate towards zero,
+        // shaving up to a forint off every projected day.
+        return Math.round(samples.stream().mapToLong(Long::longValue).average().orElseThrow());
     }
 }

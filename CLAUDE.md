@@ -271,8 +271,9 @@ it too, see below) works it out. Each day's is the average of up to six samples 
 three… months back from it, every one of them counted back from the day itself rather than a month
 at a time from the date reached, so a month too short for the day of the month clamps without
 costing the walk that date for good; each sample is the week centred on that date (±3 days) divided
-by seven and rounded half up, over what no correction accounts for — truncating would shave every
-sample towards zero and a year of projected days adds that up. Sampling the same date in earlier months rather than the immediately preceding days is what makes
+by seven and rounded half up, over what no correction accounts for, and the average of the samples
+is rounded half up again — truncating either would shave every day towards zero and a year of
+projected days adds that up. (CashCounter rounded both the same way.) Sampling the same date in earlier months rather than the immediately preceding days is what makes
 the figure follow the shape of a month — a projection for the 5th is built from earlier 5ths, so a
 salary or a rent landing then is in the sample rather than smeared across it. A sample is only
 taken from a week whose **last day is reviewed**: an unreviewed week may hold only part of what
