@@ -330,8 +330,17 @@ Exactly one of the three, which the record's constructor enforces. `startDate` i
 `endDate` **exclusive** — the file itself says so, writing a figure that changed as two lines whose
 spans meet on one date (a salary ending `2025-08-01` followed by its replacement starting
 `2025-08-01`). A day of the month a month is too short for is taken as that month's last day rather
-than skipped, so a charge made on the 31st still falls due in February. Unknown fields are rejected
-rather than ignored: a misspelled `dayOfMonth` would leave the line with no recurrence at all, and
+than skipped, so a charge made on the 31st still falls due in February.
+
+**No correction is ever placed on a weekend.** One falling due on a Saturday or a Sunday is placed
+on the Friday before (`CorrectionDefinition#placementsBetween`, over the plain recurrence
+`occurrencesBetween`), nothing being booked at the weekend. Which line an occurrence belongs to is
+still decided by the date it falls due on — a salary changing on a Saturday the 1st pays the new
+figure, on the Friday the 31st — while the projected range is applied to the date it is placed on:
+a weekend just past the horizon lands on its last Friday, and one whose Friday is inside the buffer
+is not placed (an earlier run, made while that Friday was still outside it, placed it there).
+
+Unknown fields are rejected rather than ignored: a misspelled `dayOfMonth` would leave the line with no recurrence at all, and
 a silently dropped salary is worse than a rejected file. The whole file is parsed before a row is
 written, and a rejected one names the line at fault in Hungarian, which the browser shows verbatim
 in a toast (as with `ExcelImportException`).

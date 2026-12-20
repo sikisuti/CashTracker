@@ -217,14 +217,16 @@ public class BalancePredictionService {
     }
 
     /**
-     * Which definitions fall on which day of the projected range, in the order the file lists them
-     * -- so a day's corrections read down the panel the way its lines read down the file.
+     * Which definitions are placed on which day of the projected range, in the order the file lists
+     * them -- so a day's corrections read down the panel the way its lines read down the file. Never
+     * on a weekend: one falling due then is placed on the Friday before
+     * ({@link CorrectionDefinition#placementsBetween}).
      */
     private static Map<LocalDate, List<CorrectionDefinition>> expand(
             List<CorrectionDefinition> definitions, LocalDate origin, LocalDate horizon) {
         Map<LocalDate, List<CorrectionDefinition>> byDate = new HashMap<>();
         for (CorrectionDefinition definition : definitions) {
-            for (LocalDate date : definition.occurrencesBetween(origin, horizon)) {
+            for (LocalDate date : definition.placementsBetween(origin, horizon)) {
                 byDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(definition);
             }
         }

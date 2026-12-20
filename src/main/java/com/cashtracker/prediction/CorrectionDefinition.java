@@ -76,6 +76,9 @@ public record CorrectionDefinition(
      * <p>A day of the month a month is too short for is taken as that month's last day rather than
      * skipped: a charge made monthly on the 31st still happens in February, and dropping it would
      * quietly leave a month unbilled. The same goes for the 29th of February in a common year.
+     *
+     * <p>These are the dates the line falls due on, weekends included; where its corrections are
+     * placed is {@link #placementsBetween}.
      */
     public List<LocalDate> occurrencesBetween(LocalDate fromInclusive, LocalDate toInclusive) {
         LocalDate from = startDate != null && startDate.isAfter(fromInclusive) ? startDate : fromInclusive;
@@ -92,6 +95,35 @@ public record CorrectionDefinition(
         }
 
         return day != null ? monthly(from, to) : yearly(from, to);
+    }
+
+    /**
+     * Every date in {@code [fromInclusive, toInclusive]} a correction for this line is placed on,
+     * oldest first: {@link #occurrencesBetween its occurrences}, with one falling on a Saturday or a
+     * Sunday moved back to the Friday before. Nothing is booked at the weekend, and a payment due
+     * then goes out on the last working day ahead of it, so a projection that left it on the
+     * weekend would show the balance a day or two later than the money actually moves.
+     *
+     * <p>Which line an occurrence belongs to is decided by its own date, before it moves: a salary
+     * changing on a Saturday the 1st still pays the new figure, only on the Friday before. The range
+     * is what the dates are placed on, after they move. So an occurrence on a weekend just past
+     * {@code toInclusive} is placed on the range's last Friday, and one whose Friday falls before
+     * {@code fromInclusive} is not placed at all -- that Friday is a day the caller is not writing.
+     */
+    public List<LocalDate> placementsBetween(LocalDate fromInclusive, LocalDate toInclusive) {
+        return occurrencesBetween(fromInclusive, toInclusive.plusDays(2)).stream()
+                .map(CorrectionDefinition::weekdayOnOrBefore)
+                .filter(date -> !date.isBefore(fromInclusive) && !date.isAfter(toInclusive))
+                .toList();
+    }
+
+    /** The date itself on a weekday, and the Friday before on a Saturday or a Sunday. */
+    static LocalDate weekdayOnOrBefore(LocalDate date) {
+        return switch (date.getDayOfWeek()) {
+            case SATURDAY -> date.minusDays(1);
+            case SUNDAY -> date.minusDays(2);
+            default -> date;
+        };
     }
 
     private List<LocalDate> weekly(LocalDate from, LocalDate to) {

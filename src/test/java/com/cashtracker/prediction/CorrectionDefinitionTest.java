@@ -106,6 +106,66 @@ class CorrectionDefinitionTest {
         assertThat(monthly(8, null, null).occurrencesBetween(TO, FROM)).isEmpty();
     }
 
+    // ---------------------------------------------------------------- placements
+
+    @Test
+    void placesAnOccurrenceOnAWeekdayWhereItFalls() {
+        // 2026-09-10 is a Thursday.
+        assertThat(monthly(10, null, null).placementsBetween(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30)))
+                .containsExactly(LocalDate.of(2026, 9, 10));
+    }
+
+    @Test
+    void placesAnOccurrenceOnASaturdayOnTheFridayBefore() {
+        // 2026-10-10 is a Saturday.
+        assertThat(monthly(10, null, null).placementsBetween(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)))
+                .containsExactly(LocalDate.of(2026, 10, 9));
+    }
+
+    @Test
+    void placesAnOccurrenceOnASundayOnTheFridayBefore() {
+        // 2026-02-08 is a Sunday.
+        assertThat(monthly(8, null, null).placementsBetween(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)))
+                .containsExactly(LocalDate.of(2026, 2, 6));
+    }
+
+    @Test
+    void placesAWeeklyWeekendLineOnEveryFriday() {
+        assertThat(weekly(DayOfWeek.SUNDAY, null, null).placementsBetween(FROM, LocalDate.of(2026, 1, 21)))
+                .containsExactly(
+                        LocalDate.of(2026, 1, 2),
+                        LocalDate.of(2026, 1, 9),
+                        LocalDate.of(2026, 1, 16));
+    }
+
+    /**
+     * Which line an occurrence belongs to is its own date's business: a figure changing on a
+     * Saturday the 1st is paid at the new rate, on the Friday before.
+     */
+    @Test
+    void decidesTheLineByTheDateItFallsDueOnRatherThanTheOneItIsPlacedOn() {
+        // 2026-08-01 is a Saturday.
+        LocalDate change = LocalDate.of(2026, 8, 1);
+        LocalDate from = LocalDate.of(2026, 7, 15);
+        LocalDate to = LocalDate.of(2026, 8, 15);
+
+        assertThat(monthly(1, null, change).placementsBetween(from, to)).isEmpty();
+        assertThat(monthly(1, change, null).placementsBetween(from, to))
+                .containsExactly(LocalDate.of(2026, 7, 31));
+    }
+
+    @Test
+    void placesAnOccurrenceJustPastTheRangeOnItsLastFriday() {
+        assertThat(monthly(10, null, null).placementsBetween(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 9)))
+                .containsExactly(LocalDate.of(2026, 10, 9));
+    }
+
+    @Test
+    void dropsAnOccurrenceWhoseFridayFallsBeforeTheRange() {
+        assertThat(monthly(10, null, null).placementsBetween(LocalDate.of(2026, 10, 10), LocalDate.of(2026, 10, 31)))
+                .isEmpty();
+    }
+
     @Test
     void rejectsALineNamingNoRecurrenceAtAll() {
         assertThatIllegalArgumentException()

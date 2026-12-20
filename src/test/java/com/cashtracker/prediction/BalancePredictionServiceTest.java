@@ -318,7 +318,8 @@ class BalancePredictionServiceTest {
         service.fillPredictedDays(TODAY, List.of(monthly("Siki bér", "Siki bér", 10, 1_078_446)));
 
         assertThat(placed()).extracting(correction -> correction.getDailyBalance().getDate())
-                .startsWith(LocalDate.of(2026, 9, 10), LocalDate.of(2026, 10, 10))
+                // 2026-10-10 is a Saturday, so October's goes out on the Friday before.
+                .startsWith(LocalDate.of(2026, 9, 10), LocalDate.of(2026, 10, 9))
                 .endsWith(LocalDate.of(2027, 6, 10))
                 .hasSize(10);
     }
@@ -378,6 +379,22 @@ class BalancePredictionServiceTest {
         // the day after moves by the rate alone.
         assertThat(movementOn(LocalDate.of(2026, 9, 10))).isEqualTo(5_000 + AUGUST_RATE);
         assertThat(movementOn(LocalDate.of(2026, 9, 11))).isEqualTo(AUGUST_RATE);
+    }
+
+    /** Nothing is booked at the weekend: a correction falling due then goes on the Friday before. */
+    @Test
+    void placesACorrectionFallingOnAWeekendOnTheFridayBefore() {
+        reviewedAugust();
+        predicted(LocalDate.of(2026, 9, 1), 0);
+
+        // The 10th falls on a Saturday in October 2026 and on a Sunday in January 2027.
+        service.fillPredictedDays(TODAY, List.of(monthly("Bér", "Bér", 10, 5_000)));
+
+        assertThat(placed()).extracting(correction -> correction.getDailyBalance().getDate())
+                .contains(LocalDate.of(2026, 10, 9), LocalDate.of(2027, 1, 8))
+                .allSatisfy(date -> assertThat(date.getDayOfWeek())
+                        .isNotIn(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY));
+        assertThat(movementOn(LocalDate.of(2026, 10, 9))).isEqualTo(5_000 + AUGUST_RATE);
     }
 
     @Test
