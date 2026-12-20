@@ -20,6 +20,10 @@
 
     <properties>
         <java.version>25</java.version>
+        <!-- Maven 3.10's super-POM defaults this to 1980-02-01T00:00:00Z for reproducible builds,
+             which stamps the jar, every entry in it and the file itself with that date. A jar
+             here is told apart by when it was built, so it carries the build's own time (UTC). -->
+        <project.build.outputTimestamp>${maven.build.timestamp}</project.build.outputTimestamp>
     </properties>
 
     <dependencies>
