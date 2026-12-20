@@ -38,9 +38,9 @@ import java.util.TreeMap;
  * <h2>A reviewed day is not an anchor</h2>
  *
  * <p>The tick says a day was gone over: it takes no further edit, and its movement is what was
- * booked to it, never a projection. It does not pin the balance. A reviewed day's figure is worked
- * out like any other, so an edit made to a day before it -- once that day is unticked to take it --
- * reaches it and every day after. What pins a figure is {@code balanceSetManually}, somebody's own
+ * booked to it alone, the forecast no longer added on top. It does not pin the balance. A reviewed
+ * day's figure is worked out like any other, so an edit made to a day before it -- once that day is
+ * unticked to take it -- reaches it and every day after. What pins a figure is {@code balanceSetManually}, somebody's own
  * balance typed in for a day.
  *
  * <h2>What a day moves by</h2>
@@ -50,8 +50,14 @@ import java.util.TreeMap;
  * then it only re-files money the transactions already account for. It is put together from
  * {@link UnpairedSpendService}'s figure, which is the day list's last column -- the transactions
  * less what the corrections claiming any of them are worth -- and the corrections added back on
- * top ({@link CorrectionRepository#sumAmountsPerDay}). A projected day has no transactions, so its
- * first half is what days around that time of the month have historically cost instead.
+ * top ({@link CorrectionRepository#sumAmountsPerDay}), so a paired correction neither moves the
+ * balance twice nor takes it away.
+ *
+ * <p>Until a day is reviewed, what days around that time of the month have historically cost is
+ * added to the first half as well ({@link UnpairedSpendService#movementOf}): what was booked so far
+ * may be only part of the day. A projected day has no transactions, so that forecast is all of it;
+ * a day an import has settled but nobody has ticked yet moves by its transactions <em>and</em> the
+ * forecast, until the tick takes the forecast away.
  *
  * <h2>The buffer does not apply here</h2>
  *
@@ -123,7 +129,8 @@ public class BalanceRecalculationService {
                 continue;
             }
 
-            balance += movementOf(day, spend, expected) + corrections.getOrDefault(day.getDate(), 0L);
+            balance += UnpairedSpendService.movementOf(day, spend, expected)
+                    + corrections.getOrDefault(day.getDate(), 0L);
             if (day.getBalance() != balance) {
                 day.setBalance(balance);
                 changed.add(day);
@@ -133,27 +140,6 @@ public class BalanceRecalculationService {
         dailyBalanceRepository.saveAll(changed);
         log.debug("Recalculated the balances after {}, rewriting {}", days.firstKey(), changed.size());
         return changed.size();
-    }
-
-    /**
-     * What a day moved by before its own corrections are counted: its transactions, less what the
-     * corrections claiming any of them are worth -- and on a projected day, which has no
-     * transactions, what days around that time of the month have historically cost.
-     *
-     * <p>A reviewed day is never taken as projected, whatever its flag says: somebody went over what
-     * was booked to it, and that is what it moved by.
-     *
-     * <p>Both come from {@link UnpairedSpendService}, which is the same pair of readings the day
-     * list shows in its last column, so the step from one day's balance to the next is the figure
-     * the row beside it names. The corrections claiming transactions are added straight back on by
-     * the caller: a paired correction only re-files money the transactions already account for, so
-     * it must not move the balance twice -- nor take it away.
-     */
-    private static long movementOf(
-            DailyBalance day, Map<Long, Long> spend, ExpectedMovement expected) {
-        return day.isPredicted() && !day.isReviewed()
-                ? expected.on(day.getDate())
-                : spend.getOrDefault(day.getId(), 0L);
     }
 
     /**

@@ -26,8 +26,9 @@ import java.util.NavigableMap;
  *
  * <p>Lives here rather than in {@code prediction} because it is a statement about daily balances,
  * read off the ones already stored, and two callers ask it: the balance projection, which turns it
- * into the figures it writes, and the day list, which shows it in the column where a settled day
- * shows what it actually cost.
+ * into the figures it writes, and {@link UnpairedSpendService#movementOf}, which adds it to every
+ * day not yet reviewed -- the figure the day list shows in its last column and the recalculation
+ * moves the balance by.
  *
  * <p>Holds the maps it is given rather than copying them, and reads them at every call. The
  * projection relies on that: it adds the days it creates to the same map as it walks forward, and a

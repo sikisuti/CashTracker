@@ -117,12 +117,14 @@
                   (change)="setReviewed(day, $event)"
                 />
 
-                <!-- What the day cost that no correction accounts for. On a settled day that is
-                     measured -- its transactions less what the corrections claiming them are worth,
-                     the remainder of a part-claimed one included. On a day still ahead it is the
-                     figure the projection built its balance from, so the column reads down the list
-                     as one thing: what a day cost, then what a day is expected to cost. Nothing at
-                     all shows as a dash rather than "0 Ft", quiet days being most of the list. -->
+                <!-- What the day moved by that no correction accounts for, which is the step from
+                     the day before's balance to this one's before its corrections. On a reviewed
+                     day that is measured -- its transactions less what the corrections claiming
+                     them are worth, the remainder of a part-claimed one included. Until the tick,
+                     the forecast for the day is added on top, since what was booked may be only
+                     part of it; a day still ahead has no transactions, so it is the forecast alone.
+                     Nothing at all shows as a dash rather than "0 Ft", quiet days being most of
+                     the list. -->
                 @if (day.balance; as balance) {
                   <span
                     class="spend"
@@ -131,7 +133,9 @@
                     [title]="
                       balance.predicted
                         ? 'Előrejelzett napi költés'
-                        : 'Korrekcióval nem fedett költés'
+                        : balance.reviewed
+                          ? 'Korrekcióval nem fedett költés'
+                          : 'Korrekcióval nem fedett költés és az előrejelzett napi költés, amíg a nap nincs ellenőrizve'
                     "
                   >
                     @if (balance.unpairedSpend) {

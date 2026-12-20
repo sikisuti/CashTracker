@@ -309,10 +309,18 @@ spending like any other. Filtering to "transactions no correction touched" inste
 remainder, and loses it silently; the query that did so is gone. Corrections claiming nothing take
 no part, being adjustments in their own right that no transaction answers to.
 
-A predicted day has no transactions to add up, so the column shows `ExpectedMovement` — the same
-figure the projection built its balance from. One mild seam remains: a predicted day inside the
-buffer has its figure recomputed from history as it stands now, which need not be what the run that
-wrote that day's balance used.
+That is the whole of the column only on a **reviewed** day. Until the tick, the day's
+`ExpectedMovement` is added on top of whatever its transactions come to
+(`UnpairedSpendService#movementOf`, the one statement of the rule): what was booked to a day nobody
+has gone over may be only part of what it will turn out to have cost. A predicted day has no
+transactions, so its figure is the forecast alone — the same figure the projection built its balance
+from; a day an import settled but nobody has ticked yet shows its transactions *plus* the forecast.
+Added rather than substituted, which was the user's decision: a large or unusual movement shows in
+the balance the moment it is imported, and the price is that a day whose every transaction is in
+counts its forecast too until it is ticked. A reviewed day never counts the forecast, even one still
+flagged `predicted`. One mild seam remains: a predicted day inside the buffer has its figure
+recomputed from history as it stands now, which need not be what the run that wrote that day's
+balance used.
 
 *The predictions file* (`CorrectionDefinitionParser` → `CorrectionDefinition`) is one JSON object
 per line, not a JSON document — hence read a line at a time, as UTF-8, skipping blank lines and
@@ -372,20 +380,22 @@ not cannot leave the figures saying something no rule accounts for:
   to are settled. This is where those days' balances come from at all: an export holds movements
   and no balances. The rows are also the history a projection is averaged over. A file every row of
   which was already held changes neither and recalculates nothing.
-- **a day ticked reviewed or unticked**, which decides whether the week ending on that day may be
-  sampled as history, and so what every projected day after it is expected to cost.
+- **a day ticked reviewed or unticked**, which decides whether the day's own forecast is added to
+  what it moved by (see *Unpaired spend*), and whether the week ending on that day may be sampled as
+  history, and so what every day after it not yet reviewed is expected to cost.
 
 **A reviewed day is not an anchor.** The tick makes a day take no further edit — no correction, no
-pairing, no category picker — and makes it move by what was booked to it, never by a projection,
-even were it still flagged `predicted`. It does not pin the balance: a reviewed day's figure is
+pairing, no category picker — and makes it move by what was booked to it alone, its forecast no
+longer added, even were it still flagged `predicted`. It does not pin the balance: a reviewed day's figure is
 worked out like any other, so an edit made before it (on a day unticked to take it) reaches it and
 every day after. That was the user's decision; a tick that pinned the figure left every day after
 an edit standing at its old balance, with nothing to say the two no longer added up.
 
 *What a day moves by* is *the figure the day list shows in its last column, plus what the day's
 corrections add*. The first half is `UnpairedSpendService`'s pair of readings (see *Unpaired
-spend*): a settled day's transactions less what the corrections claiming any of them are worth, and
-a projected day's `ExpectedMovement`, there being no transactions to read. Adding the corrections
+spend*): a day's transactions less what the corrections claiming any of them are worth, with its
+`ExpectedMovement` added on top until it is reviewed — on a projected day, which has no transactions,
+the forecast is all there is. Adding the corrections
 back on top means a settled day moves by **its transactions plus whatever corrections claim none of
 them** — which is exactly what a correction is, a manual adjustment unless it is paired, and then
 only a re-filing of money the transactions already account for. A paired correction therefore

@@ -32,10 +32,13 @@ import java.util.TreeMap;
  * <p>Corrections claiming nothing take no part. They are adjustments in their own right rather than
  * an account of a transaction, and nothing in the day's transactions answers to them.
  *
- * <p>A <b>predicted</b> day has no transactions to add up, so it gets {@link ExpectedMovement}
- * instead: the average of what the same date in the months before cost, by the reading above. The
- * column therefore reads down the list as one thing -- what a day cost, then what a day is expected
- * to cost.
+ * <p>That is the whole of it only for a <b>reviewed</b> day. Until a day is ticked, what was
+ * booked to it may be only part of what it will turn out to have cost, so {@link ExpectedMovement}
+ * -- the average of what the same date in the months before cost, by the reading above -- is added
+ * on top of whatever transactions it already holds ({@link #movementOf}). A predicted day holds
+ * none, so its figure is the forecast alone; a day an import has settled but nobody has gone over
+ * yet carries both. The column therefore reads down the list as one thing: what a day cost once it
+ * was checked, and what it is expected to cost before then.
  */
 @Service
 public class UnpairedSpendService {
@@ -78,9 +81,8 @@ public class UnpairedSpendService {
      * The figure for each of the given days, by date. A day the caller asked about is always in the
      * answer, zero standing for a day nothing is known to have moved on.
      *
-     * <p>The whole of {@code daily_balances} is read only when some day asked about is predicted --
-     * a projected figure is built from the months before it, a measured one from the day's own
-     * rows.
+     * <p>The whole of {@code daily_balances} is read only when some day asked about is unreviewed
+     * -- a forecast is built from the months before it, a reviewed day's figure from its own rows.
      */
     Map<LocalDate, Long> forDays(Collection<DailyBalance> days) {
         if (days.isEmpty()) {
@@ -88,25 +90,42 @@ public class UnpairedSpendService {
         }
 
         Map<Long, Long> spent = perDay();
-        Map<LocalDate, Long> spend = new HashMap<>();
-        for (DailyBalance day : days) {
-            if (!day.isPredicted()) {
-                spend.put(day.getDate(), spent.getOrDefault(day.getId(), 0L));
-            }
-        }
-
-        List<DailyBalance> predicted = days.stream().filter(DailyBalance::isPredicted).toList();
-        if (!predicted.isEmpty()) {
+        ExpectedMovement expected = null;
+        if (days.stream().anyMatch(day -> !day.isReviewed())) {
             NavigableMap<LocalDate, DailyBalance> stored = new TreeMap<>();
             dailyBalanceRepository.findAll().forEach(day -> stored.put(day.getDate(), day));
-
-            ExpectedMovement expected = ExpectedMovement.over(stored, spent);
-            for (DailyBalance day : predicted) {
-                spend.put(day.getDate(), expected.on(day.getDate()));
-            }
+            expected = ExpectedMovement.over(stored, spent);
         }
 
+        Map<LocalDate, Long> spend = new HashMap<>();
+        for (DailyBalance day : days) {
+            spend.put(day.getDate(), movementOf(day, spent, expected));
+        }
         return spend;
+    }
+
+    /**
+     * What one day moved by before its own corrections are counted, given {@link #perDay()} and the
+     * history read from it: its transactions less what the corrections claiming them are worth, and
+     * -- until the day is reviewed -- what days around that time of the month have historically
+     * cost on top.
+     *
+     * <p>The one statement of that rule. The day list's last column is worked out by it and so is
+     * every balance ({@link BalanceRecalculationService}), so the step from one day's balance to the
+     * next is the figure the row itself names.
+     *
+     * <p>The forecast is <em>added</em> rather than standing in for the transactions: an unreviewed
+     * day may already hold a large or unusual movement the average knows nothing about, and the
+     * balance should show it the moment it is imported. The price is that a day whose every
+     * transaction is in is counted at its spending plus a forecast until somebody ticks it -- which
+     * is what the tick is for. A reviewed day moves by what was booked to it alone, even one still
+     * flagged predicted.
+     *
+     * @param expected may be null only when {@code day} is reviewed
+     */
+    static long movementOf(DailyBalance day, Map<Long, Long> spent, ExpectedMovement expected) {
+        long booked = spent.getOrDefault(day.getId(), 0L);
+        return day.isReviewed() ? booked : booked + expected.on(day.getDate());
     }
 
     /** The figure for a single day -- the day panel and the review tick, which each hold just one. */

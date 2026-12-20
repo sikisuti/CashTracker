@@ -178,9 +178,46 @@ class UnpairedSpendServiceTest {
         assertThat(service.forDay(day)).isZero();
     }
 
-    /** A settled day alone never pays for the whole-table read the projected half needs. */
+    /**
+     * A day an import settled but nobody has ticked shows its transactions with the forecast added
+     * on top -- the figure its balance moves by, which counts what may still be missing from it.
+     */
     @Test
-    void readsTheStoredDaysOnlyWhenSomeDayIsPredicted() {
+    void addsTheForecastToTheTransactionsOfADayNobodyHasReviewed() {
+        LocalDate date = LocalDate.of(2026, 12, 10);
+        List<DailyBalance> stored = new ArrayList<>();
+        List<DailyAmountSum> movements = new ArrayList<>();
+
+        long id = 1;
+        for (LocalDate past = LocalDate.of(2026, 1, 1); past.isBefore(date); past = past.plusDays(1)) {
+            stored.add(day(id, past, false, true));
+            movements.add(new DailyAmountSum(id, -700L));
+            id++;
+        }
+
+        DailyBalance day = day(id, date, false, false);
+        stored.add(day);
+        movements.add(new DailyAmountSum(id, -5_000L));
+        when(dailyBalanceRepository.findAll()).thenReturn(stored);
+        when(transactionRepository.sumAmountsPerDay()).thenReturn(movements);
+        when(correctionRepository.sumPairedAmountsPerDay()).thenReturn(List.of());
+
+        assertThat(service.forDay(day)).isEqualTo(-5_700L);
+    }
+
+    /** A reviewed day shows what was booked to it alone, even one still flagged predicted. */
+    @Test
+    void showsAReviewedDayWithoutTheForecastEvenWhenItIsStillMarkedPredicted() {
+        DailyBalance day = day(1L, DATE, true, true);
+        when(transactionRepository.sumAmountsPerDay()).thenReturn(List.of(new DailyAmountSum(1L, -1_200L)));
+        when(correctionRepository.sumPairedAmountsPerDay()).thenReturn(List.of());
+
+        assertThat(service.forDay(day)).isEqualTo(-1_200L);
+    }
+
+    /** A reviewed day alone never pays for the whole-table read the forecast needs. */
+    @Test
+    void readsTheStoredDaysOnlyWhenSomeDayIsUnreviewed() {
         when(transactionRepository.sumAmountsPerDay()).thenReturn(List.of());
         when(correctionRepository.sumPairedAmountsPerDay()).thenReturn(List.of());
 
@@ -194,6 +231,7 @@ class UnpairedSpendServiceTest {
         assertThat(service.forDays(List.of())).isEmpty();
     }
 
+    /** A day an import settled and somebody went over: its figure is its own rows alone. */
     private static DailyBalance settled(long id, LocalDate date) {
         return day(id, date, false, true);
     }

@@ -177,12 +177,22 @@ describe('HomeComponent', () => {
     ]);
   });
 
-  it('should show what a settled day cost that no correction accounts for', () => {
-    const fixture = render([balanceOn(1, { unpairedSpend: -2538 })]);
+  it('should show what a reviewed day cost that no correction accounts for', () => {
+    const fixture = render([balanceOn(1, { reviewed: true, unpairedSpend: -2538 })]);
 
     const spend = fixture.nativeElement.querySelector('.day-list .day .spend');
     expect(spend.textContent.trim()).toBe(`-2${NBSP}538${NBSP}Ft`);
     expect(spend.getAttribute('title')).toBe('Korrekcióval nem fedett költés');
+  });
+
+  it('should say the spend of a settled day nobody has reviewed includes the forecast', () => {
+    const fixture = render([balanceOn(1, { reviewed: false, unpairedSpend: -12538 })]);
+
+    const spend = fixture.nativeElement.querySelector('.day-list .day .spend');
+    expect(spend.classList.contains('predicted')).toBe(false);
+    expect(spend.getAttribute('title')).toBe(
+      'Korrekcióval nem fedett költés és az előrejelzett napi költés, amíg a nap nincs ellenőrizve',
+    );
   });
 
   it('should mark the spend of a predicted day as the projection it is', () => {

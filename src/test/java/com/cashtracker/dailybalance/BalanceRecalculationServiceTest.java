@@ -129,18 +129,31 @@ class BalanceRecalculationServiceTest {
     }
 
     /**
-     * A settled day nobody has checked is worked out from what the bank actually booked to it, not
-     * from what days like it have historically cost -- an import is an account of what happened,
-     * and the average is only ever a stand-in for a day there is no account of yet.
+     * A settled day nobody has checked moves by what the bank booked to it <em>and</em> what days
+     * like it have historically cost: until the tick, what was booked may be only part of the day.
      */
     @Test
-    void movesAnUnreviewedSettledDayByItsTransactions() {
-        // Six sample weeks, so history has plenty to say -- and says it only to the projected day.
+    void movesAnUnreviewedSettledDayByItsTransactionsAndTheForecast() {
+        // Six sample weeks of -70 000 on the centre date: history says -10 000 a day.
         for (int monthsBack = 1; monthsBack <= ExpectedMovement.SAMPLES; monthsBack++) {
             reviewedWeekAround(LocalDate.of(2026, 9, 18).minusMonths(monthsBack), -70_000);
         }
         DailyBalance before = reviewed(LocalDate.of(2026, 9, 17), 500_000);
         spentOn(settled(LocalDate.of(2026, 9, 18), 0), -3_000);
+
+        service.recalculate();
+
+        assertThat(balanceOn(LocalDate.of(2026, 9, 18))).isEqualTo(before.getBalance() - 13_000);
+    }
+
+    /** The tick takes the forecast away: the same day, reviewed, moves by its transactions alone. */
+    @Test
+    void dropsTheForecastOnceTheDayIsReviewed() {
+        for (int monthsBack = 1; monthsBack <= ExpectedMovement.SAMPLES; monthsBack++) {
+            reviewedWeekAround(LocalDate.of(2026, 9, 18).minusMonths(monthsBack), -70_000);
+        }
+        DailyBalance before = reviewed(LocalDate.of(2026, 9, 17), 500_000);
+        spentOn(reviewed(LocalDate.of(2026, 9, 18), 0), -3_000);
 
         service.recalculate();
 
